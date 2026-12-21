@@ -149,8 +149,8 @@ INTERPRETER_GUARD = (
 )
 interpreter_guard = Task(INTERPRETER_GUARD)
 compile_flags = Task(
-    TOOLING.run(TOOLING.checked_on) + " python tools/compile_flags.py",
-    env=TOOLING.environment,
+    ISOLATED_RUN + managed(PROJECT_PYTHON) + " python tools/compile_flags.py",
+    env=CLEARED_PYTHONPATH,
     mutates=True,
 )
 
@@ -336,7 +336,7 @@ pyodide = Sequential(
         mutates=True,
     ),
     Task(
-        "sh -c 'rm -rf dist/pyodide-site && uvx --python 3.14 --from pip==26.2.1 pip install"
+        f"sh -c 'rm -rf dist/pyodide-site && uvx{managed(PROJECT_PYTHON)} --from pip==26.2.1 pip install"
         " --target dist/pyodide-site --no-deps --only-binary=:all:"
         f" --platform {PYODIDE_PIN.format('platformTag')}"
         f" --python-version {PYODIDE_PIN.format('python')}"
