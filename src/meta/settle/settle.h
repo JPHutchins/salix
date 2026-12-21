@@ -13,11 +13,19 @@ enum result settle_planned(
 	struct field_plan * plan,
 	PyObject * original_namespace,
 	struct options options,
-	struct options inherited,
-	bool frozen_across_bases,
-	bool body_defines_eq,
-	bool inherits_body_eq,
-	bool derive_not_equal
+	struct binding_plan bindings,
+	bool resolves_body_eq
+);
+
+enum result refuse_unplanned_class(
+	StructType const * struct_class,
+	StructType const * base,
+	PyObject * bases,
+	PyObject * name,
+	struct field_plan const * plan,
+	PyObject * original_namespace,
+	bool weakref,
+	struct binding_plan bindings
 );
 
 enum result settle_mro_bindings(

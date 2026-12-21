@@ -18,6 +18,11 @@ struct pending_build {
 
 static thread_local struct pending_build * innermost_pending_build = NULL;
 
+static bool finished_its_build(
+	StructType const * struct_class,
+	struct pending_build const * receiving_build
+);
+static bool built_within(StructType const * struct_class, struct pending_build const * build);
 static void finish_nested_classes(struct pending_build * build, StructType const * received);
 static void publish_created(StructType * struct_class);
 static void abandon(StructType * * struct_class);
@@ -75,12 +80,9 @@ PyObject * build_struct_class(
 	bool laddered = false;
 	struct chain_verdict verdict = {.accepts_all = 1, .accepts_weakref = 1, .readable = true};
 
-	if (
-		handoff != metatype &&
-		handoff->tp_new != StructMeta_new &&
-		keywords != NULL &&
-		PyDict_GET_SIZE(keywords) > 0
-	) {
+	bool const delegates_the_build = handoff != metatype && handoff->tp_new != StructMeta_new;
+
+	if (delegates_the_build && keywords != NULL && PyDict_GET_SIZE(keywords) > 0) {
 		chain = metaclass_chain(handoff);
 
 		if (chain == NULL) {
@@ -311,17 +313,79 @@ PyObject * build_struct_class(
 		NULL
 	);
 	innermost_pending_build = this_build.enclosing;
+	bool const already_finished = (
+		struct_class != NULL &&
+		delegates_the_build &&
+		finished_its_build(struct_class, &this_build)
+	);
 	finish_nested_classes(&this_build, struct_class);
 
 	if (struct_class != NULL) {
-		struct_class->struct_state = base != NULL ? base->struct_state : NULL;
-		enum result const settled = (
-			(
+		if (!already_finished) {
+			struct_class->struct_state = base != NULL ? base->struct_state : NULL;
+
+			if (
 				field_plan_resolve_mro_defaults(
 					&plan,
 					&struct_class->heap_type.ht_type
 				) != RESULT_OK
-			) ? RESULT_ERROR :
+			) {
+				abandon(&struct_class);
+				field_plan_clear(&plan);
+
+				return NULL;
+			}
+		}
+
+		int const defines_hash = dict_has_string(original_namespace, rebind_hash[0]);
+		int const defines_setattr = dict_has_string(original_namespace, "__setattr__");
+
+		if (defines_hash < 0 || defines_setattr < 0) {
+			if (already_finished) {
+				Py_CLEAR(struct_class);
+			} else {
+				abandon(&struct_class);
+			}
+
+			field_plan_clear(&plan);
+
+			return NULL;
+		}
+
+		struct binding_plan const bindings = binding_plan(
+			request.options,
+			inherited,
+			frozen_across_bases,
+			any_base_diverts_setattro(bases),
+			body_defines_eq,
+			inherits_body_eq,
+			inherited_equality.needs_derived_not_equal,
+			defines_hash == 1,
+			defines_setattr == 1
+		);
+
+		if (already_finished) {
+			if (
+				refuse_unplanned_class(
+					struct_class,
+					base,
+					bases,
+					name,
+					&plan,
+					original_namespace,
+					request.options.weakref,
+					bindings
+				) != RESULT_OK
+			) {
+				Py_CLEAR(struct_class);
+			}
+
+			field_plan_clear(&plan);
+
+			return (PyObject *) struct_class;
+		}
+
+		enum result const settled = (
 			struct_class->struct_field_names == NULL ? install_fields(
 				struct_class,
 				base,
@@ -337,68 +401,40 @@ PyObject * build_struct_class(
 				&plan,
 				original_namespace,
 				request.options,
-				inherited,
-				frozen_across_bases,
-				body_defines_eq,
-				inherits_body_eq,
-				inherited_equality.needs_derived_not_equal
+				bindings,
+				body_defines_eq || inherits_body_eq
 			)
 		);
 
-		if (settled != RESULT_OK) {
+		if (
+			settled != RESULT_OK ||
+			refuse_rebound_class_names(struct_class, plan.declared_annotations) != RESULT_OK ||
+			(
+				settle_mro_bindings(
+					struct_class,
+					bases,
+					original_namespace,
+					bindings,
+					request.options
+				) != RESULT_OK
+			) ||
+			install_constructor(struct_class, original_namespace) != RESULT_OK
+		) {
 			abandon(&struct_class);
 		} else {
-			int const defines_hash = dict_has_string(original_namespace, rebind_hash[0]);
-			int const defines_setattr = dict_has_string(original_namespace, "__setattr__");
+			struct_class_advance_to(struct_class, STRUCT_INSTALLED_FOR_ITS_BUILDER);
 
 			if (
-				defines_hash < 0 ||
-				defines_setattr < 0 ||
-				refuse_rebound_class_names(struct_class, plan.declared_annotations) != RESULT_OK
+				(
+					ensure_singleton(
+						struct_class,
+						original_namespace,
+						bases_divert_setattro
+					) != RESULT_OK
+				) ||
+				publish_or_hand_to_enclosing_build(struct_class) != RESULT_OK
 			) {
 				abandon(&struct_class);
-			} else {
-				struct binding_plan const bindings = binding_plan(
-					request.options,
-					inherited,
-					frozen_across_bases,
-					bases_divert_setattro,
-					body_defines_eq,
-					inherits_body_eq,
-					inherited_equality.needs_derived_not_equal,
-					defines_hash == 1,
-					defines_setattr == 1
-				);
-
-				if (
-					(
-						settle_mro_bindings(
-							struct_class,
-							bases,
-							original_namespace,
-							bindings,
-							request.options
-						) != RESULT_OK
-					) ||
-					install_constructor(struct_class, original_namespace) != RESULT_OK
-				) {
-					abandon(&struct_class);
-				} else {
-					struct_class_advance_to(struct_class, STRUCT_INSTALLED_FOR_ITS_BUILDER);
-
-					if (
-						(
-							ensure_singleton(
-								struct_class,
-								original_namespace,
-								bases_divert_setattro
-							) != RESULT_OK
-						) ||
-						publish_or_hand_to_enclosing_build(struct_class) != RESULT_OK
-					) {
-						abandon(&struct_class);
-					}
-				}
 			}
 		}
 	}
@@ -406,6 +442,39 @@ PyObject * build_struct_class(
 	field_plan_clear(&plan);
 
 	return (PyObject *) struct_class;
+}
+
+static bool finished_its_build(
+	StructType const * const struct_class,
+	struct pending_build const * const receiving_build
+) {
+	switch (struct_creation_stage_of(struct_class)) {
+		case STRUCT_BEING_CREATED:
+			return false;
+		case STRUCT_INSTALLED_FOR_ITS_BUILDER:
+		case STRUCT_CREATED:
+		case STRUCT_ABANDONED:
+			break;
+	}
+
+	return !built_within(struct_class, receiving_build);
+}
+
+static bool built_within(
+	StructType const * const struct_class,
+	struct pending_build const * const build
+) {
+	if (build->nested_classes == NULL) {
+		return false;
+	}
+
+	for (Py_ssize_t i = 0; i < PyList_GET_SIZE(build->nested_classes); i += 1) {
+		if (PyList_GET_ITEM(build->nested_classes, i) == (PyObject *) struct_class) {
+			return true;
+		}
+	}
+
+	return false;
 }
 
 static void finish_nested_classes(

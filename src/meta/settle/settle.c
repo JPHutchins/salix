@@ -219,28 +219,21 @@ enum result settle_planned(
 	struct field_plan * const plan,
 	PyObject * const original_namespace,
 	struct options const options,
-	struct options const inherited,
-	bool const frozen_across_bases,
-	bool const body_defines_eq,
-	bool const inherits_body_eq,
-	bool const derive_not_equal
+	struct binding_plan const bindings,
+	bool const resolves_body_eq
 ) {
-	PY_OWNED(planned, PyList_AsTuple(plan->all_names));
-
-	if (planned == NULL) {
-		return RESULT_ERROR;
-	}
-
-	int const same_fields =
-		PyObject_RichCompareBool(struct_class->struct_field_names, planned, Py_EQ);
-
-	if (same_fields < 0) {
-		return RESULT_ERROR;
-	}
-
-	int const same_init_vars = same_parameters(struct_class, plan);
-
-	if (same_init_vars < 0) {
+	if (
+		refuse_unplanned_class(
+			struct_class,
+			base,
+			bases,
+			name,
+			plan,
+			original_namespace,
+			options.weakref,
+			bindings
+		) != RESULT_OK
+	) {
 		return RESULT_ERROR;
 	}
 
@@ -248,85 +241,6 @@ enum result settle_planned(
 
 	if (class_dict == NULL) {
 		return RESULT_ERROR;
-	}
-
-	PyObject * const built_name = (PyObject *) struct_class->heap_type.ht_name;
-	int const same_name = (
-		built_name != NULL ? PyObject_RichCompareBool(built_name, name, Py_EQ) :
-		0
-	);
-
-	if (same_name < 0) {
-		return RESULT_ERROR;
-	}
-
-	int const same_bases = PyObject_RichCompareBool(
-		((PyTypeObject *) struct_class)->tp_bases,
-		bases,
-		Py_EQ
-	);
-
-	if (same_bases < 0) {
-		return RESULT_ERROR;
-	}
-
-	if (
-		same_fields == 0 ||
-		same_init_vars == 0 ||
-		same_name == 0 ||
-		same_bases == 0 ||
-		find_struct_base(((PyTypeObject *) struct_class)->tp_bases) != base
-	) {
-		return refuse_unplanned(struct_class);
-	}
-
-	bool const carries_slot = carries_weakref_slot((PyTypeObject *) struct_class);
-
-	if (carries_slot != options.weakref) {
-		return refuse_unplanned(struct_class);
-	}
-
-	int const defines_hash = dict_has_string(original_namespace, rebind_hash[0]);
-	int const defines_setattr = dict_has_string(original_namespace, "__setattr__");
-
-	if (defines_hash < 0 || defines_setattr < 0) {
-		return RESULT_ERROR;
-	}
-
-	struct binding_plan const bindings = binding_plan(
-		options,
-		inherited,
-		frozen_across_bases,
-		any_base_diverts_setattro(bases),
-		body_defines_eq,
-		inherits_body_eq,
-		derive_not_equal,
-		defines_hash == 1,
-		defines_setattr == 1
-	);
-
-	for (char const * const * const * tables = settle_tables; *tables != NULL; tables += 1) {
-		for (char const * const * name = *tables; *name != NULL; name += 1) {
-			int const in_class = dict_has_string(class_dict, *name);
-
-			if (in_class < 0) {
-				return RESULT_ERROR;
-			}
-
-			if (in_class == 0) {
-				continue;
-			}
-
-			int const in_body = dict_has_string(original_namespace, *name);
-
-			if (in_body < 0) {
-				return RESULT_ERROR;
-			}
-
-			if (in_body == 0 && !settled_by_the_plan(*name, bindings)) {
-				return refuse_unplanned(struct_class);
-			}
-		}
 	}
 
 	if (
@@ -457,7 +371,109 @@ enum result settle_planned(
 	STRUCT_END_CRITICAL_SECTION();
 
 	struct_class->struct_options = options;
-	struct_class->struct_resolves_body_eq = body_defines_eq || inherits_body_eq;
+	struct_class->struct_resolves_body_eq = resolves_body_eq;
+
+	return RESULT_OK;
+}
+
+enum result refuse_unplanned_class(
+	StructType const * const struct_class,
+	StructType const * const base,
+	PyObject * const bases,
+	PyObject * const name,
+	struct field_plan const * const plan,
+	PyObject * const original_namespace,
+	bool const weakref,
+	struct binding_plan const bindings
+) {
+	PY_OWNED(planned, PyList_AsTuple(plan->all_names));
+
+	if (planned == NULL) {
+		return RESULT_ERROR;
+	}
+
+	int const same_fields = (
+		struct_class->struct_field_names != NULL ? PyObject_RichCompareBool(
+			struct_class->struct_field_names,
+			planned,
+			Py_EQ
+		) :
+		0
+	);
+
+	if (same_fields < 0) {
+		return RESULT_ERROR;
+	}
+
+	int const same_init_vars = same_parameters(struct_class, plan);
+
+	if (same_init_vars < 0) {
+		return RESULT_ERROR;
+	}
+
+	PY_OWNED(class_dict, struct_type_dict((PyTypeObject *) struct_class));
+
+	if (class_dict == NULL) {
+		return RESULT_ERROR;
+	}
+
+	PyObject * const built_name = struct_class->heap_type.ht_name;
+	int const same_name = (
+		built_name != NULL ? PyObject_RichCompareBool(built_name, name, Py_EQ) :
+		0
+	);
+
+	if (same_name < 0) {
+		return RESULT_ERROR;
+	}
+
+	int const same_bases = PyObject_RichCompareBool(
+		struct_class->heap_type.ht_type.tp_bases,
+		bases,
+		Py_EQ
+	);
+
+	if (same_bases < 0) {
+		return RESULT_ERROR;
+	}
+
+	if (
+		same_fields == 0 ||
+		same_init_vars == 0 ||
+		same_name == 0 ||
+		same_bases == 0 ||
+		find_struct_base(struct_class->heap_type.ht_type.tp_bases) != base
+	) {
+		return refuse_unplanned(struct_class);
+	}
+
+	if (carries_weakref_slot(&struct_class->heap_type.ht_type) != weakref) {
+		return refuse_unplanned(struct_class);
+	}
+
+	for (char const * const * const * tables = settle_tables; *tables != NULL; tables += 1) {
+		for (char const * const * name = *tables; *name != NULL; name += 1) {
+			int const in_class = dict_has_string(class_dict, *name);
+
+			if (in_class < 0) {
+				return RESULT_ERROR;
+			}
+
+			if (in_class == 0) {
+				continue;
+			}
+
+			int const in_body = dict_has_string(original_namespace, *name);
+
+			if (in_body < 0) {
+				return RESULT_ERROR;
+			}
+
+			if (in_body == 0 && !settled_by_the_plan(*name, bindings)) {
+				return refuse_unplanned(struct_class);
+			}
+		}
+	}
 
 	return RESULT_OK;
 }
