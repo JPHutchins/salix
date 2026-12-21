@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   wheels:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: write
@@ -75,7 +75,7 @@ jobs:
       - run: uv run --no-sync camas coverage --OS ${{ matrix.OS }} --PY ${{ matrix.PY }}
 
   memcheck:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
@@ -86,7 +86,7 @@ jobs:
       - run: uv run --no-sync camas memcheck
 
   source-build-glibc:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -98,7 +98,7 @@ jobs:
       - run: uv run --no-sync camas source_build_glibc
 
   pyodide:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -122,7 +122,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [wheels, coverage, memcheck, source-build-glibc, pyodide]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     concurrency:
       group: release-publish
       cancel-in-progress: false

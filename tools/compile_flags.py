@@ -14,7 +14,6 @@ from build_config import BUILD, STRICT  # noqa: E402
 FLAGS: Final = (
     *shlex.split(sysconfig.get_config_var("CFLAGS")),
     *shlex.split(sysconfig.get_config_var("CCSHARED")),
-    f"-I{sysconfig.get_config_var('prefix')}/include",
     f"-I{sysconfig.get_paths()['include']}",
     *BUILD.c_flags,
     *STRICT,
