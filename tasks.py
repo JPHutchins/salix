@@ -130,8 +130,7 @@ NIX_INPUTS = (
 )
 
 build = Sequential(make_env, Task(BUILD, mutates=True, env=STRICT_BUILD))
-FULL_SUITE_JUNIT = 1_000_000
-JUNIT_FORMAT = AgentFormat("--junitxml {report}", "junit", limit=FULL_SUITE_JUNIT)
+JUNIT_FORMAT = AgentFormat("--junitxml {report}", "junit")
 pytest = Task(
     PYTEST,
     env=ENVIRONMENT_PER_INTERPRETER,
