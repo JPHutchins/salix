@@ -11,4 +11,4 @@ runs:
         primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
         restore-prefixes-first-match: nix-${{ runner.os }}-
     - shell: bash
-      run: nix develop --command uv sync --no-install-workspace
+      run: nix develop --command uv sync --locked --no-install-workspace
