@@ -169,6 +169,15 @@ def test_repr():
     assert repr(WithDefaults(1)) == "WithDefaults(a=1, b=2, c=3)"
 
 
+@pytest.mark.parametrize("width", [0, 1, 40])
+@pytest.mark.parametrize("value", [1, "x" * 1000, "\u00e9", "\u6f22" * 40, "\U0001f600"], ids=ascii)
+def test_repr_joins_the_field_reprs_at_any_length_and_width(width: int, value: object) -> None:
+    names = [f"field_{i}" for i in range(width)]
+    wide = type(Struct)("W\u00efde", (Struct,), {"__annotations__": dict.fromkeys(names, object)})
+
+    assert repr(wide(*[value] * width)) == f"W\u00efde({', '.join(f'{name}={value!r}' for name in names)})"
+
+
 @pytest.mark.parametrize("bad", [
     lambda: Point2D(1.0),
     lambda: Point2D(1.0, 2.0, 3.0),
