@@ -148,7 +148,11 @@ INTERPRETER_GUARD = (
     " + ('t' if sysconfig.get_config_var('Py_GIL_DISABLED') else '') == '{PYTHON}'\""
 )
 interpreter_guard = Task(INTERPRETER_GUARD)
-compile_flags = Task("uv run --no-sync python tools/compile_flags.py", mutates=True)
+compile_flags = Task(
+    ISOLATED_RUN + managed(PROJECT_PYTHON) + " python tools/compile_flags.py",
+    env=CLEARED_PYTHONPATH,
+    mutates=True,
+)
 
 clean = Task(
     "git clean -xdf -e .venv -e .venvs -e .free-threaded-python -e .camas -e .claude -e .cpython",
@@ -332,7 +336,7 @@ pyodide = Sequential(
         mutates=True,
     ),
     Task(
-        "sh -c 'rm -rf dist/pyodide-site && uvx --python 3.14 --from pip==26.2.1 pip install"
+        f"sh -c 'rm -rf dist/pyodide-site && uvx{managed(PROJECT_PYTHON)} --from pip==26.2.1 pip install"
         " --target dist/pyodide-site --no-deps --only-binary=:all:"
         f" --platform {PYODIDE_PIN.format('platformTag')}"
         f" --python-version {PYODIDE_PIN.format('python')}"
@@ -407,10 +411,10 @@ class CoverageRunner(NamedTuple):
 
 
 COVERAGE_RUNNERS = {
-    "ubuntu-latest": CoverageRunner("manylinux-x86_64", Sample.EVERY_PIN),
+    "ubuntu-24.04": CoverageRunner("manylinux-x86_64", Sample.EVERY_PIN),
     "ubuntu-24.04-arm": CoverageRunner("manylinux-aarch64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
-    "macos-latest": CoverageRunner("macos-aarch64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
-    "windows-latest": CoverageRunner("windows-x86_64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
+    "macos-26": CoverageRunner("macos-aarch64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
+    "windows-2025-vs2026": CoverageRunner("windows-x86_64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
     "macos-15-intel": CoverageRunner("macos-x86_64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
     "windows-11-arm": CoverageRunner(
         "windows-aarch64", Sample.OLDEST_NEWEST_AND_FREE_THREADED, "cpython-{}-windows-aarch64"

@@ -269,6 +269,7 @@
 
               export CC="${zigCC}"
               export LDSHARED="${zigCC} -shared"
+              export UV_MANAGED_PYTHON=1
             '';
           };
         }

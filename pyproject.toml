@@ -71,6 +71,7 @@ reportUnnecessaryTypeIgnoreComment = "error"
 
 [tool.uv]
 package = false
+python-preference = "only-managed"
 
 [tool.uv.workspace]
 members = ["bench", "tests", "tools"]
