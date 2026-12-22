@@ -225,7 +225,7 @@ StructType * create_class(
 		}
 
 		if (declined) {
-			PyObject * const original_tb = PyException_GetTraceback(exception_value);
+			PY_MOVABLE(original_tb, PyException_GetTraceback(exception_value));
 			PY_OWNED(message, PyObject_Str(exception_value));
 			Py_XDECREF(exception_type);
 			Py_XDECREF(exception_value);
@@ -233,18 +233,9 @@ StructType * create_class(
 
 			if (message != NULL) {
 				PyErr_SetObject(PyExc_TypeError, message);
-
-				if (original_tb != NULL) {
-					PyObject * exc_type = NULL;
-					PyObject * exc_value = NULL;
-					PyObject * exc_tb = NULL;
-					PyErr_Fetch(&exc_type, &exc_value, &exc_tb);
-					PyException_SetTraceback(exc_value, Py_NewRef(original_tb));
-					PyErr_Restore(exc_type, exc_value, exc_tb);
-					Py_DECREF(original_tb);
-				}
-			} else {
-				Py_XDECREF(original_tb);
+				PyErr_Fetch(&exception_type, &exception_value, &exception_tb);
+				Py_XDECREF(exception_tb);
+				PyErr_Restore(exception_type, exception_value, py_move(&original_tb));
 			}
 
 			break;
