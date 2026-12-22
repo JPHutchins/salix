@@ -7,13 +7,17 @@
 #include "getter.h"
 #include "owned.h"
 #include "result.h"
+#include "visit.h"
+
+struct walk {
+	PyObject * successors;
+	PyObject * seen;
+	struct buffer * waiting;
+};
 
 static PyObject * reachable(PyObject * successors, PyObject * roots);
-static bool add_next_successors(PyObject * seen, struct buffer * waiting, PyObject * successors);
-static enum result add_all(PyObject * seen, struct buffer * waiting, PyObject * iterable);
-static enum result add_tuple(PyObject * seen, struct buffer * waiting, PyObject * tuple);
-static bool add_next(PyObject * seen, struct buffer * waiting, PyObject * iterator);
-static enum result add_if_new(PyObject * seen, struct buffer * waiting, PyObject * item);
+static bool add_next_successors(struct walk * walk);
+static enum result add_if_new(void * walk, PyObject * item);
 
 PyObject * Struct_reachable(
 	PyObject * const module,
@@ -31,83 +35,36 @@ static PyObject * reachable(PyObject * const successors, PyObject * const roots)
 	PY_OWNED(held_roots, Py_NewRef(roots));
 	PY_OWNED(seen, PySet_New(NULL));
 	BUFFER_OWNED(waiting);
+	struct walk walk = {
+		.successors = held_successors,
+		.seen = seen,
+		.waiting = &waiting,
+	};
 
-	if (seen == NULL || add_all(seen, &waiting, held_roots) != RESULT_OK) {
+	if (seen == NULL || visit_all(held_roots, add_if_new, &walk) != RESULT_OK) {
 		return NULL;
 	}
 
-	while (waiting.size > 0 && add_next_successors(seen, &waiting, held_successors)) {
+	while (waiting.size > 0 && add_next_successors(&walk)) {
 	}
 
 	return PyErr_Occurred() == NULL ? PyFrozenSet_New(seen) : NULL;
 }
 
-static bool add_next_successors(
-	PyObject * const seen,
-	struct buffer * const waiting,
-	PyObject * const successors
-) {
-	PY_OWNED(item, buffer_take_last(waiting));
-	PY_OWNED(found, read_or_call(successors, item));
+static bool add_next_successors(struct walk * const walk) {
+	PY_OWNED(item, buffer_take_last(walk->waiting));
+	PY_OWNED(found, read_or_call(walk->successors, item));
 
-	return found != NULL && add_all(seen, waiting, found) == RESULT_OK;
+	return found != NULL && visit_all(found, add_if_new, walk) == RESULT_OK;
 }
 
-static enum result add_all(
-	PyObject * const seen,
-	struct buffer * const waiting,
-	PyObject * const iterable
-) {
-	if (PyTuple_CheckExact(iterable)) {
-		return add_tuple(seen, waiting, iterable);
-	}
-
-	PY_OWNED(iterator, PyObject_GetIter(iterable));
-
-	if (iterator == NULL) {
-		return RESULT_ERROR;
-	}
-
-	while (add_next(seen, waiting, iterator)) {
-	}
-
-	return PyErr_Occurred() == NULL ? RESULT_OK : RESULT_ERROR;
-}
-
-static enum result add_tuple(
-	PyObject * const seen,
-	struct buffer * const waiting,
-	PyObject * const tuple
-) {
-	for (Py_ssize_t index = 0; index < PyTuple_GET_SIZE(tuple); index += 1) {
-		if (add_if_new(seen, waiting, PyTuple_GET_ITEM(tuple, index)) != RESULT_OK) {
-			return RESULT_ERROR;
-		}
-	}
-
-	return RESULT_OK;
-}
-
-static bool add_next(
-	PyObject * const seen,
-	struct buffer * const waiting,
-	PyObject * const iterator
-) {
-	PY_OWNED(item, PyIter_Next(iterator));
-
-	return item != NULL && add_if_new(seen, waiting, item) == RESULT_OK;
-}
-
-static enum result add_if_new(
-	PyObject * const seen,
-	struct buffer * const waiting,
-	PyObject * const item
-) {
-	Py_ssize_t const size_before = PySet_GET_SIZE(seen);
+static enum result add_if_new(void * const context, PyObject * const item) {
+	struct walk const * const walk = context;
+	Py_ssize_t const size_before = PySet_GET_SIZE(walk->seen);
 
 	return (
-		PySet_Add(seen, item) < 0 ? RESULT_ERROR :
-		PySet_GET_SIZE(seen) > size_before ? buffer_append(waiting, item) :
+		PySet_Add(walk->seen, item) < 0 ? RESULT_ERROR :
+		PySet_GET_SIZE(walk->seen) > size_before ? buffer_append(walk->waiting, item) :
 		RESULT_OK
 	);
 }

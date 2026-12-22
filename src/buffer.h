@@ -1,10 +1,10 @@
 #pragma once
 
 #include <Python.h>
-#include <stdbool.h>
 
 #include "owned.h"
 #include "result.h"
+#include "visit.h"
 
 enum { BUFFER_INLINE_CAPACITY = 16 };
 
@@ -26,26 +26,16 @@ struct buffer {
 
 static inline PyObject * buffer_take_last(struct buffer * buffer);
 static inline enum result buffer_append_tuple(struct buffer * buffer, PyObject * tuple);
-static inline bool buffer_append_next(struct buffer * buffer, PyObject * iterator);
+static inline enum result buffer_append_visited(void * buffer, PyObject * object);
 static inline enum result buffer_append(struct buffer * buffer, PyObject * object);
 static inline enum result buffer_reserve(struct buffer * buffer, Py_ssize_t extra);
 static inline struct reference * buffer_references(struct buffer * buffer);
 
 static inline enum result buffer_extend(struct buffer * const buffer, PyObject * const iterable) {
-	if (PyTuple_CheckExact(iterable)) {
-		return buffer_append_tuple(buffer, iterable);
-	}
-
-	PY_OWNED(iterator, PyObject_GetIter(iterable));
-
-	if (iterator == NULL) {
-		return RESULT_ERROR;
-	}
-
-	while (buffer_append_next(buffer, iterator)) {
-	}
-
-	return PyErr_Occurred() == NULL ? RESULT_OK : RESULT_ERROR;
+	return (
+		PyTuple_CheckExact(iterable) ? buffer_append_tuple(buffer, iterable) :
+		visit_iterable(iterable, buffer_append_visited, buffer)
+	);
 }
 
 static inline PyObject * buffer_into_tuple(struct buffer * const buffer) {
@@ -93,10 +83,8 @@ static inline enum result buffer_append_tuple(
 	return RESULT_OK;
 }
 
-static inline bool buffer_append_next(struct buffer * const buffer, PyObject * const iterator) {
-	PY_OWNED(object, PyIter_Next(iterator));
-
-	return object != NULL && buffer_append(buffer, object) == RESULT_OK;
+static inline enum result buffer_append_visited(void * const buffer, PyObject * const object) {
+	return buffer_append(buffer, object);
 }
 
 static inline enum result buffer_append(struct buffer * const buffer, PyObject * const object) {
