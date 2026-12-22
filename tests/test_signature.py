@@ -1,5 +1,4 @@
 import collections.abc
-import gc
 import importlib.metadata
 import inspect
 import os
@@ -329,16 +328,6 @@ def test_a_signature_read_by_a_hook_during_class_creation_is_not_cached():
         y: str = "y"
 
     assert str(inspect.signature(Late)) == "(x: int, y: str = 'y')"
-
-
-@pytest.fixture
-def without_automatic_collection() -> collections.abc.Iterator[None]:
-    gc.collect()
-    gc.disable()
-
-    yield
-
-    gc.enable()
 
 
 def class_after_a_plain_base_without_a_signature() -> type:

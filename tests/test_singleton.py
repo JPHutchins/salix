@@ -160,6 +160,7 @@ def test_a_diverting_setattro_co_base_is_not_interned():
     assert WithDivert() is not WithDivert()
 
 
+@pytest.mark.usefixtures("without_automatic_collection")
 def test_built_and_dropped_interned_classes_free_completely_under_stress():
     """The lifetime stress shape: build a qualifying class, touch its
     singleton, drop every reference, collect -- and the pair frees together.
