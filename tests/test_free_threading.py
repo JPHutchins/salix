@@ -1,8 +1,10 @@
 import copy
+import operator
 import sys
 import sysconfig
 import threading
 import time
+from collections.abc import Callable
 
 import pytest
 
@@ -26,6 +28,7 @@ pytestmark = pytest.mark.skipif(
 THREADS = 8
 ITERATIONS = 20_000
 SECONDS_FOR_ONE_WRITE = 10
+SECONDS_OF_COMPARING = 3
 
 
 class Point(Struct):
@@ -293,6 +296,35 @@ def test_a_shared_ordered_struct_is_safe_to_compare_while_another_thread_writes_
                 assert ordered is True
 
     run_in_roles((write, read))
+
+
+@pytest.mark.parametrize("compare", [operator.eq, operator.le], ids=["equality", "ordering"])
+def test_two_values_that_are_never_equal_stay_so_while_another_thread_replaces_both(
+    compare: Callable[[object, object], bool],
+) -> None:
+    class Shared(Struct, frozen=False, order=True):
+        value: float
+
+    mine, theirs = Shared(float("nan")), Shared(float("nan"))
+    readers_left = [THREADS - 1]
+    claim = threading.Lock()
+
+    def write() -> None:
+        while readers_left[0] > 0:
+            mine.value = float("nan")
+            theirs.value = float("nan")
+
+    def read() -> None:
+        deadline = time.monotonic() + SECONDS_OF_COMPARING
+
+        try:
+            while time.monotonic() < deadline:
+                assert not any(compare(mine, theirs) for _ in range(ITERATIONS))
+        finally:
+            with claim:
+                readers_left[0] -= 1
+
+    run_in_roles((write,) + (read,) * (THREADS - 1))
 
 
 def test_a_shared_struct_is_safe_to_copy_while_another_thread_writes_it():

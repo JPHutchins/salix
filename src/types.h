@@ -245,20 +245,33 @@ static inline PyObject * struct_slot_ref(
 	return value;
 }
 
-static inline struct slot_pair struct_slot_pair_ref(
+static inline struct slot_pair struct_differing_pair_ref_from(
 	StructType const * const type,
 	PyObject * const self,
 	PyObject * const other,
-	Py_ssize_t const index
+	Py_ssize_t * const index
 ) {
 	PyObject * mine;
 	PyObject * theirs;
 
 	STRUCT_BEGIN_CRITICAL_SECTION2(self, other);
-	mine = *struct_slot(type, self, index);
-	theirs = *struct_slot(type, other, index);
-	mine = Py_NewRef(mine != NULL ? mine : Py_None);
-	theirs = Py_NewRef(theirs != NULL ? theirs : Py_None);
+	mine = *struct_slot(type, self, * index);
+	theirs = *struct_slot(type, other, * index);
+
+	while (mine == theirs && *index + 1 < type->struct_field_count) {
+		*index += 1;
+		mine = *struct_slot(type, self, * index);
+		theirs = *struct_slot(type, other, * index);
+	}
+
+	if (mine == theirs) {
+		mine = NULL;
+		theirs = NULL;
+	} else {
+		mine = Py_NewRef(mine != NULL ? mine : Py_None);
+		theirs = Py_NewRef(theirs != NULL ? theirs : Py_None);
+	}
+
 	STRUCT_END_CRITICAL_SECTION2();
 
 	return (struct slot_pair){.mine = mine, .theirs = theirs};
