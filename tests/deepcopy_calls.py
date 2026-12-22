@@ -30,6 +30,6 @@ def result_and_deepcopy_calls_from_outside_copy(operation: Callable[[], T]) -> t
     try:
         result = operation()
     finally:
-        sys.setprofile(outer_profile)
+        sys.setprofile(outer_profile if callable(outer_profile) else None)
 
     return result, calls

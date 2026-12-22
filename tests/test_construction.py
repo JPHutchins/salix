@@ -10,7 +10,12 @@ from types import FrameType
 
 import pytest
 from deepcopy_calls import deepcopy_calls_from_outside_copy
-from platforms import recurses_through_c_until_recursion_error, starts_a_thread
+from platforms import (
+    printed_by_a_fresh_interpreter,
+    recurses_through_c_until_recursion_error,
+    starts_a_subprocess,
+    starts_a_thread,
+)
 from values import COPIED_WHEN_EMPTY, NON_EMPTY, ClassWhoseMetaclassCannotBeHashed
 
 from salix import Struct, fields, from_mapping, replace, set_field, to_dict
@@ -796,9 +801,24 @@ class TestMutableDefaults:
             deepcopy_calls_from_outside_copy(lambda: None)
             restored = sys.getprofile()
         finally:
-            sys.setprofile(enclosing_profile)
+            sys.setprofile(enclosing_profile if callable(enclosing_profile) else None)
 
         assert restored is outer_profile
+
+    @starts_a_subprocess
+    def test_counting_deepcopy_calls_under_cprofile_puts_back_only_a_profiler_that_can_be_called(self) -> None:
+        assert printed_by_a_fresh_interpreter("""
+            import copy
+            import cProfile
+            import sys
+            from deepcopy_calls import deepcopy_calls_from_outside_copy
+
+            with cProfile.Profile():
+                calls = deepcopy_calls_from_outside_copy(lambda: copy.deepcopy([[1]]))
+                restored = sys.getprofile()
+
+            print(calls, restored)
+        """, imports_test_helpers=True) == "1 None"
 
     def test_a_registered_reductor_copies_a_set_default(self, monkeypatch):
         class Holder(Struct):
