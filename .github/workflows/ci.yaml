@@ -132,6 +132,16 @@ jobs:
       - run: nix develop --command uv sync --locked --no-install-workspace --only-group ci
       - run: nix develop --command uv run --no-sync camas instructions
 
+  passed:
+    name: CI passed
+    if: always()
+    needs: [wheels, coverage, memcheck, source-build-glibc, pyodide]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [wheels, coverage, memcheck, source-build-glibc, pyodide]
