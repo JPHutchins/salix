@@ -395,7 +395,7 @@ PyObject * family_rebuilt_copy(
 		return NULL;
 	}
 
-	struct_slots_ref_into(type, self, values_snapshot, NULL);
+	struct_slots_ref_into(type, self, &PyTuple_GET_ITEM(values_snapshot, 0), NULL);
 
 	PY_OWNED(args, exception_args_of(self));
 	PY_MOVABLE(copy, (

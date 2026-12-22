@@ -33,6 +33,7 @@ int main(void) {
 	flat_tuple_tests();
 	forms_tests();
 	handoff_tests();
+	hash_tests();
 	init_owner_tests();
 	meta_tests();
 	mirror_tests();

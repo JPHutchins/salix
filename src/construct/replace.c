@@ -170,7 +170,7 @@ PyObject * Struct_replace(
 			return NULL;
 		}
 
-		struct_slots_ref_into(type, self, values, NULL);
+		struct_slots_ref_into(type, self, &PyTuple_GET_ITEM(values, 0), NULL);
 
 		PY_MOVABLE(replaced, NULL);
 

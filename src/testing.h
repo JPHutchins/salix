@@ -21,6 +21,7 @@ void fields_tests(void);
 void flat_tuple_tests(void);
 void forms_tests(void);
 void handoff_tests(void);
+void hash_tests(void);
 void init_owner_tests(void);
 void meta_tests(void);
 void mirror_tests(void);
