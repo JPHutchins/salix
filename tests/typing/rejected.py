@@ -3,10 +3,12 @@ from dataclasses import KW_ONLY, InitVar, dataclass
 
 from salix import (
     Struct,
+    count_by,
     field,
     fields,
     flat_tuple,
     getter,
+    group_by,
     reachable,
     replace,
     set_field,
@@ -252,6 +254,38 @@ def reachable_refuses_roots_that_are_not_iterable(calls: dict[str, tuple[str, ..
 
 def reachable_takes_no_keywords(calls: dict[str, tuple[str, ...]]) -> None:
     reachable(successors=calls.__getitem__, roots=())  # type: ignore[call-arg]
+
+
+def group_by_refuses_the_getter_of_another_struct() -> None:
+    group_by(getter(Point, Point.y), [Mutable(1)])  # type: ignore[arg-type]
+
+
+def group_by_refuses_a_key_that_is_not_a_function() -> None:
+    group_by("y", [Point(1, "two")])  # type: ignore[arg-type]
+
+
+def group_by_refuses_items_that_are_not_iterable() -> None:
+    group_by(getter(Point, Point.y), Point(1, "two"))  # type: ignore[arg-type]
+
+
+def group_by_takes_no_keywords(points: list[Point]) -> None:
+    group_by(key=getter(Point, Point.y), items=points)  # type: ignore[call-arg]
+
+
+def count_by_refuses_the_getter_of_another_struct() -> None:
+    count_by(getter(Point, Point.y), [Mutable(1)])  # type: ignore[arg-type]
+
+
+def count_by_refuses_a_key_that_is_not_a_function() -> None:
+    count_by("y", [Point(1, "two")])  # type: ignore[arg-type]
+
+
+def count_by_refuses_items_that_are_not_iterable() -> None:
+    count_by(getter(Point, Point.y), Point(1, "two"))  # type: ignore[arg-type]
+
+
+def count_by_takes_no_keywords(points: list[Point]) -> None:
+    count_by(key=getter(Point, Point.y), items=points)  # type: ignore[call-arg]
 
 
 def replace_refuses_a_value_that_is_not_a_struct() -> None:

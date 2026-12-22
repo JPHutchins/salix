@@ -6,6 +6,7 @@ from typing_extensions import ParamSpec, Self, dataclass_transform
 _T = TypeVar("_T")
 _Item = TypeVar("_Item")
 _Piece = TypeVar("_Piece")
+_Key = TypeVar("_Key")
 
 @overload
 def field(*, default: _T, kw_only: bool = ...) -> _T: ...
@@ -63,6 +64,10 @@ def flat_tuple(
 def reachable(
     successors: Callable[[_Item], Iterable[_Item]], roots: Iterable[_Item], /
 ) -> frozenset[_Item]: ...
+def group_by(
+    key: Callable[[_Item], _Key], items: Iterable[_Item], /
+) -> dict[_Key, tuple[_Item, ...]]: ...
+def count_by(key: Callable[[_Item], _Key], items: Iterable[_Item], /) -> dict[_Key, int]: ...
 
 class FrozenInstanceError(AttributeError): ...
 
