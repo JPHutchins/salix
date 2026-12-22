@@ -140,6 +140,36 @@ def test_the_copy_gates_see_a_dispatch_table_change_made_after_the_default_was_d
 
 
 @pytest.mark.parametrize(
+    ("declared", "constructed", "printed"),
+    [("{1, 2}", True, "{1, 2} True {1, 2, 3}"), ("Inner([1])", False, "Inner(items=[1]) True Inner(items=[7])")],
+    ids=["set_once_constructed", "struct_once_declared"],
+)
+def test_a_dispatch_table_rebound_after_salix_read_it_is_not_seen_by_a_flat_default_declared_before(
+    declared: str, constructed: bool, printed: str
+) -> None:
+    assert printed_by_a_fresh_interpreter(f"""
+        import copy
+        import salix
+
+        class Inner(salix.Struct):
+            items: list
+
+        class Holder(salix.Struct):
+            v: object = {declared}
+
+        if {constructed}:
+            Holder()
+        copy.dispatch_table = {{
+            **copy.dispatch_table,
+            set: lambda value: (set, ([*value, 3],)),
+            Inner: lambda value: (Inner, ([7],)),
+        }}
+        copied = Holder().v
+        print(copied, copied is not Holder().v, copy.deepcopy({declared}))
+    """) == printed
+
+
+@pytest.mark.parametrize(
     ("first_use", "printed"),
     [(False, "str True"), (True, "Plain True")],
     ids=["replaced_before_first_use", "replaced_after_first_use"],
