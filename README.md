@@ -269,6 +269,26 @@ assert flat_tuple(getter(Node, Node.children), nodes) == (Node("c"), Node("d"))
 assert sorted(nodes, key=getter(Node, Node.name)) == [nodes[1], nodes[0]]
 ```
 
+`reachable()` collects the roots and everything that a function leads to from
+them, and reads a getter's field the same way. It hashes every item, so a struct
+that can lead back to itself needs `eq=False`, which hashes it by identity:
+
+```python
+from salix import Struct, getter, reachable
+
+
+class State(Struct, eq=False, frozen=False):
+    name: str
+    following: tuple["State", ...] = ()
+
+
+waiting, running, done, unused = State("waiting"), State("running"), State("done"), State("unused")
+waiting.following = (running,)
+running.following = (waiting, done)
+
+assert reachable(getter(State, State.following), (waiting,)) == frozenset({waiting, running, done})
+```
+
 ## Caching a computed value
 
 `functools.cached_property` caches into an instance `__dict__`; a struct has
