@@ -13,6 +13,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  UV_MANAGED_PYTHON: 1
+
 jobs:
   wheels:
     runs-on: ubuntu-24.04
