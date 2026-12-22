@@ -104,6 +104,56 @@ def test_a_body_replace_override_is_honored_by_the_module_function():
     assert replace(Overriding(1), x=2) == "body replace"
 
 
+def answers_with_its_changes(self: Struct, /, **changes: object) -> object:
+    return changes
+
+
+def test_a_replace_override_in_a_base_is_honored_by_the_module_function() -> None:
+    class Overriding(Struct):
+        x: int
+        __replace__ = answers_with_its_changes
+
+    class Inheriting(Overriding):
+        y: int
+
+    assert replace(Inheriting(1, 2), y=3) == {"y": 3}
+
+
+def test_a_replace_set_and_deleted_later_is_followed_by_the_module_function() -> None:
+    class Base(Struct):
+        x: int
+
+    class Derived(Base):
+        pass
+
+    original = Derived(1)
+
+    for owner in (Base, Derived):
+        assert replace(original, x=2) == Derived(2)
+        owner.__replace__ = answers_with_its_changes
+        assert replace(original, x=2) == {"x": 2}
+        del owner.__replace__
+
+    assert replace(original, x=2) == Derived(2)
+
+
+def test_a_metaclass_that_answers_the_replace_lookup_is_honored_by_the_module_function() -> None:
+    class Answering(type(Struct)):
+        def __getattribute__(cls, name: str) -> object:
+            return answers_with_its_changes if name == "__replace__" else super().__getattribute__(name)
+
+    class Answered(Struct, metaclass=Answering):
+        x: int
+
+    assert replace(Answered(1), x=2) == {"x": 2}
+
+
+@pytest.mark.parametrize("arguments", [(), (Point(1), 2), (Point(1), 2, 3)], ids=len)
+def test_the_module_function_takes_one_positional_argument(arguments: tuple[object, ...]) -> None:
+    with pytest.raises(TypeError, match=rf"replace\(\) takes exactly 1 argument \({len(arguments)} given\)"):
+        replace(*arguments, x=2)
+
+
 def test_a_mutable_struct_can_be_replaced():
     original = Mutable(1)
     replaced = replace(original, x=2)

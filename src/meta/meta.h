@@ -120,6 +120,7 @@ struct salix_state {
 	PyObject * pickle_cache[PICKLE_CACHED_COUNT];
 	PyObject * copy_cache[COPY_CACHED_COUNT];
 	PyObject * copy_module;
+	PyObject * mixin_replace;
 	PyObject * handoff_attempt;
 	PyObject * handoff_declined;
 	PyObject * handoff_new;

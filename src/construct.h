@@ -3,6 +3,8 @@
 #include <Python.h>
 #include <stdbool.h>
 
+#include "result.h"
+
 PyObject * Struct_vectorcall(
 	PyObject * struct_class,
 	PyObject * const * arguments,
@@ -21,11 +23,20 @@ PyObject * Struct_replace(
 	PyObject * keyword_names
 );
 
+PyObject * Struct_replace_function(
+	PyObject * module,
+	PyObject * const * arguments,
+	Py_ssize_t count,
+	PyObject * keyword_names
+);
+
 PyObject * Struct_set_field(PyObject * module, PyObject * arguments);
 
 PyObject * Struct_from_mapping(PyObject * module, PyObject * arguments);
 
 struct salix_state;
+
+enum result replace_cache_fill(struct salix_state * state);
 
 PyObject * struct_default_copy(struct salix_state * state, PyObject * declared);
 
