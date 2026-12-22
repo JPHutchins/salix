@@ -7,8 +7,10 @@ from typing import NamedTuple, TypedDict
 from camas import (
     AgentFormat,
     Claude,
+    Command,
     Config,
     Parallel,
+    Param,
     Project,
     Sequential,
     Task,
@@ -158,6 +160,12 @@ clean = Task(
     mutates=True,
 )
 update_python_targets = Task("uv run python tools/update_python_targets.py", mutates=True)
+release = Command(
+    ISOLATED_RUN + " --offline" + managed(PROJECT_PYTHON) + " python tools/release.py {version}",
+    env=CLEARED_PYTHONPATH,
+    params={"version": Param(str, help="the version to release, such as 0.1.0a3")},
+    help="commit the version on main, tag it, and push both",
+)
 
 c_format = Task("jphfmt -i {paths}", paths=C_SOURCES, mutates=True)
 c_format_check = Task("jphfmt --check {paths}", paths=C_SOURCES)
@@ -202,7 +210,7 @@ tooling = Task(
     TOOLING.run(TOOLING.checked_on) + " mypy --strict --warn-unused-ignores --explicit-package-bases"
     " --exclude bench/source-tiers/vendor"
     " setup.py tasks.py build_config.py tools/ bench/",
-    env={**TOOLING.environment, "MYPYPATH": ".:tools/check_wheel"},
+    env={**TOOLING.environment, "MYPYPATH": ".:tools:tools/check_wheel"},
 )
 type_check = Parallel(typed_api, tooling)
 
