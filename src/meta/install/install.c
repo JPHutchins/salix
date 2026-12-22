@@ -24,6 +24,17 @@ static Py_ssize_t * resolve_member_offsets(
 	Py_ssize_t field_count,
 	Py_ssize_t * member_count
 );
+static Py_ssize_t collect_member_offsets(
+	StructType const * struct_class,
+	Py_ssize_t const * slot_offsets,
+	Py_ssize_t field_count,
+	Py_ssize_t * offsets
+);
+static bool stores_a_field(
+	Py_ssize_t offset,
+	Py_ssize_t const * slot_offsets,
+	Py_ssize_t field_count
+);
 
 void install_parameters(StructType * const struct_class, struct field_plan * const plan) {
 	PyObject * const replaced_tables[] = {
@@ -477,47 +488,7 @@ static Py_ssize_t * resolve_member_offsets(
 	Py_ssize_t const field_count,
 	Py_ssize_t * const member_count
 ) {
-	*member_count = 0;
-
-	PyObject * const mro = struct_class->heap_type.ht_type.tp_mro;
-
-	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); ++i) {
-		PyTypeObject * const entry = (PyTypeObject *) PyTuple_GET_ITEM(mro, i);
-		PY_OWNED(entry_dict, struct_type_dict(entry));
-
-		if (entry_dict == NULL) {
-			return NULL;
-		}
-
-		Py_ssize_t position = 0;
-		PyObject * key;
-		PyObject * value;
-
-		while (PyDict_Next(entry_dict, &position, &key, &value)) {
-			if (!PyObject_TypeCheck(value, &PyMemberDescr_Type)) {
-				continue;
-			}
-
-			PyMemberDef const * const member = ((PyMemberDescrObject *) value)->d_member;
-
-			if (member == NULL || member->type != SLOT_MEMBER_TYPE) {
-				continue;
-			}
-
-			bool is_struct_field = false;
-
-			for (Py_ssize_t f = 0; f < field_count; ++f) {
-				if (member->offset == slot_offsets[f]) {
-					is_struct_field = true;
-					break;
-				}
-			}
-
-			if (!is_struct_field) {
-				++*member_count;
-			}
-		}
-	}
+	*member_count = collect_member_offsets(struct_class, slot_offsets, field_count, NULL);
 
 	Py_ssize_t * const offsets = PyMem_New(Py_ssize_t, *member_count > 0 ? *member_count : 1);
 
@@ -527,47 +498,57 @@ static Py_ssize_t * resolve_member_offsets(
 		return NULL;
 	}
 
-	Py_ssize_t written = 0;
+	collect_member_offsets(struct_class, slot_offsets, field_count, offsets);
 
-	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); ++i) {
-		PyTypeObject * const entry = (PyTypeObject *) PyTuple_GET_ITEM(mro, i);
-		PY_OWNED(entry_dict, struct_type_dict(entry));
+	return offsets;
+}
 
-		if (entry_dict == NULL) {
-			PyMem_Free(offsets);
+static Py_ssize_t collect_member_offsets(
+	StructType const * const struct_class,
+	Py_ssize_t const * const slot_offsets,
+	Py_ssize_t const field_count,
+	Py_ssize_t * const offsets
+) {
+	Py_ssize_t collected = 0;
 
-			return NULL;
-		}
-
-		Py_ssize_t position = 0;
-		PyObject * key;
-		PyObject * value;
-
-		while (PyDict_Next(entry_dict, &position, &key, &value)) {
-			if (!PyObject_TypeCheck(value, &PyMemberDescr_Type)) {
+	for (
+		PyTypeObject const * owner = &struct_class->heap_type.ht_type;
+		owner != NULL;
+		owner = owner->tp_base
+	) {
+		for (
+			PyMemberDef const * member = owner->tp_members;
+			member != NULL && member->name != NULL;
+			member += 1
+		) {
+			if (
+				member->type != SLOT_MEMBER_TYPE ||
+				stores_a_field(member->offset, slot_offsets, field_count)
+			) {
 				continue;
 			}
 
-			PyMemberDef const * const member = ((PyMemberDescrObject *) value)->d_member;
-
-			if (member == NULL || member->type != SLOT_MEMBER_TYPE) {
-				continue;
+			if (offsets != NULL) {
+				offsets[collected] = member->offset;
 			}
 
-			bool is_struct_field = false;
-
-			for (Py_ssize_t f = 0; f < field_count; ++f) {
-				if (member->offset == slot_offsets[f]) {
-					is_struct_field = true;
-					break;
-				}
-			}
-
-			if (!is_struct_field) {
-				offsets[written++] = member->offset;
-			}
+			collected += 1;
 		}
 	}
 
-	return offsets;
+	return collected;
+}
+
+static bool stores_a_field(
+	Py_ssize_t const offset,
+	Py_ssize_t const * const slot_offsets,
+	Py_ssize_t const field_count
+) {
+	for (Py_ssize_t i = 0; i < field_count; i += 1) {
+		if (slot_offsets[i] == offset) {
+			return true;
+		}
+	}
+
+	return false;
 }
