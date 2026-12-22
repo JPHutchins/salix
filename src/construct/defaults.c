@@ -103,6 +103,10 @@ static PyObject * copy_bytearray_or_base(
 }
 
 static default_copier copies_default(PyTypeObject * const kind) {
+	if (kind == &PyTuple_Type || kind == &PyFrozenSet_Type) {
+		return NULL;
+	}
+
 	if (PyType_IsSubtype(kind, &PyList_Type)) {
 		return copy_list_or_base;
 	}
@@ -248,7 +252,21 @@ static bool is_mutable_struct(PyObject * const declared) {
 	return is_struct(declared) && !struct_type_of(declared)->struct_options.frozen;
 }
 
+static bool is_immutable_throughout(PyObject * const declared) {
+	return (
+		!PyType_HasFeature(Py_TYPE(declared), Py_TPFLAGS_HEAPTYPE) &&
+		(
+			hashes_without_user_code(Py_TYPE(declared)) ||
+			(PyTuple_CheckExact(declared) && PyTuple_GET_SIZE(declared) == 0)
+		)
+	);
+}
+
 PyObject * struct_default_copy(struct salix_state * const state, PyObject * const declared) {
+	if (is_immutable_throughout(declared)) {
+		return Py_NewRef(declared);
+	}
+
 	default_copier const copy = copies_default(Py_TYPE(declared));
 
 	if (copy != NULL) {

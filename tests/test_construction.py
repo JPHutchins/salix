@@ -803,6 +803,45 @@ class TestMutableDefaults:
 
         assert Holder().d is not Holder().d
 
+    @pytest.mark.parametrize("kind", [int, float, complex, str, bytes, tuple], ids=lambda kind: kind.__name__)
+    def test_a_subclass_of_an_immutable_builtin_that_refuses_to_hash_is_copied(self, kind: type) -> None:
+        def refuse_to_hash(self: object) -> int:
+            raise TypeError("unhashable")
+
+        labelled = type("Labelled", (kind,), {"__hash__": refuse_to_hash})()
+        labelled.labels = []
+
+        class Holder(Struct):
+            v: object = labelled
+
+        first, second = Holder().v, Holder().v
+        first.labels.append("mine")
+
+        assert type(first) is type(labelled)
+        assert (first.labels, second.labels, labelled.labels) == (["mine"], [], [])
+
+    @pytest.mark.parametrize(
+        "value", [None, True, 10**20, 1.5, 2j, "ab", b"ab", ()], ids=lambda value: type(value).__name__
+    )
+    def test_an_immutable_builtin_default_is_the_declared_object(self, value: object) -> None:
+        class Holder(Struct):
+            v: object = value
+
+        assert Holder().v is value
+
+    @pytest.mark.parametrize("kind", [list, dict], ids=lambda kind: kind.__name__)
+    def test_a_default_whose_class_hides_its_builtin_base_is_shared(self, kind: type) -> None:
+        class HidesItsBases(type):
+            def mro(cls) -> list[type]:
+                return [cls, object]
+
+        hidden = HidesItsBases("Hidden", (kind,), {})()
+
+        class Holder(Struct):
+            v: object = hidden
+
+        assert Holder().v is hidden
+
     def test_an_inherited_default_is_copied_as_well(self):
         class Base(Struct, frozen=False):
             xs: list = []  # noqa: RUF012
