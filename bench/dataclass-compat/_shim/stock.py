@@ -4,6 +4,7 @@ import inspect
 from collections.abc import Callable, Iterable
 from typing import Any, TypeVar, cast
 
+import salix
 from salix import Struct
 
 from .state import (
@@ -13,7 +14,6 @@ from .state import (
     _field_doc_required,
     _field_metadata,
     _is_initvar,
-    _kw_only,
     _merged_field_flags,
     _no_init,
     _redeclared,
@@ -92,60 +92,54 @@ def is_dataclass(obj: object) -> bool:
     return _stock_is_dataclass(obj) or is_struct(obj)
 
 
-def _build_fields(
-    names: tuple[str, ...],
-    annotations: tuple[Any, ...],
-    defaults: tuple[Any, ...],
-    extras: tuple[tuple[Any, ...], ...],
-    factory_map: dict[str, Callable[[], Any]],
-    annotation_map: dict[str, Any],
-    metadata_map: dict[str, Any],
-    no_init_names: set[str],
-    kw_only_names: set[str],
-    flags_map: dict[str, tuple[bool, bool, bool | None]],
-) -> dict[str, dataclasses.Field[Any]]:
-    missing = len(names) - len(defaults)
-    result: dict[str, dataclasses.Field[Any]] = {}
-    for position, name in enumerate(names):
-        factory = factory_map.get(name)
-        compare, repr_flag, hash_flag = flags_map.get(name, (True, True, None))
-        field_kwargs: dict[str, Any] = {
-            "default": (
-                dataclasses.MISSING
-                if (
-                    factory is not None
-                    or position < missing
-                    or defaults[position - missing] is _PLACEHOLDER
-                )
-                else defaults[position - missing]
-            ),
-            "default_factory": factory if factory is not None else dataclasses.MISSING,
-            "init": name not in no_init_names,
-            "repr": repr_flag,
-            "hash": hash_flag,
-            "compare": compare,
-            "metadata": metadata_map.get(name) or ({} if not extras[position] else {"extras": extras[position]}),
-            "kw_only": name in kw_only_names,
-            **({"doc": None} if _field_doc_required else {}),
-        }
-        field = dataclasses.Field(**field_kwargs)
-        field.name = name
-        field.type = annotation_map.get(name, annotations[position])
-        field._field_type = dataclasses._FIELD  # type: ignore[attr-defined]
-        result[name] = field
-    return result
+def _build_field(
+    record: salix.Field,
+    factory: Callable[[], Any] | None,
+    annotation: Any,
+    metadata: dict[str, Any],
+    init: bool,
+    kw_only: bool,
+    flags: tuple[bool, bool, bool | None],
+) -> dataclasses.Field[Any]:
+    compare, repr_flag, hash_flag = flags
+    field_kwargs: dict[str, Any] = {
+        "default": (
+            dataclasses.MISSING
+            if factory is not None or record.default is salix.MISSING or record.default is _PLACEHOLDER
+            else record.default
+        ),
+        "default_factory": dataclasses.MISSING if factory is None else factory,
+        "init": init,
+        "repr": repr_flag,
+        "hash": hash_flag,
+        "compare": compare,
+        "metadata": metadata or ({"extras": record.annotated_metadata} if record.annotated_metadata else {}),
+        "kw_only": kw_only,
+        **({"doc": None} if _field_doc_required else {}),
+    }
+    field = dataclasses.Field(**field_kwargs)
+    field.name = record.name
+    field.type = annotation
+    field._field_type = dataclasses._FIELD  # type: ignore[attr-defined]
+    return field
 
 
-def _pseudo_field(cls: type[Any], name: str, annotation: Any, kw_only: bool) -> dataclasses.Field[Any]:
+def _pseudo_field(cls: type[Any], name: str, annotation: Any) -> dataclasses.Field[Any]:
     return cast(
         dataclasses.Field[Any],
-        dataclasses._get_field(cls, name, annotation, kw_only),  # type: ignore[attr-defined]
+        dataclasses._get_field(cls, name, annotation, dataclasses.MISSING),  # type: ignore[attr-defined]
     )
+
+
+def _with_keyword_only(pseudo: dataclasses.Field[Any], kw_only: bool) -> dataclasses.Field[Any]:
+    changed = copy.copy(pseudo)
+    changed.kw_only = kw_only
+    return changed
 
 
 def _initvar_plan(pseudo_fields: dict[str, dataclasses.Field[Any]]) -> tuple[tuple[str, ...], bool]:
     names = tuple(name for name, pseudo in pseudo_fields.items() if _is_initvar(pseudo.type))
-    return names, any(pseudo_fields[name].kw_only is True or not pseudo_fields[name].init for name in names)
+    return names, any(not pseudo_fields[name].init for name in names)
 
 
 def _pseudo_init_param(pseudo: dataclasses.Field[Any]) -> tuple[str, Any, bool, bool]:
@@ -164,13 +158,23 @@ def _stash_pseudo_defaults(
 
 def _merged_dataclass_fields(
     order: Iterable[str],
-    real_fields: dict[str, dataclasses.Field[Any]],
+    struct: type[Any],
     pseudo_fields: dict[str, dataclasses.Field[Any]],
+    keyword_only: dict[str, bool],
 ) -> dict[str, dataclasses.Field[Any]]:
+    declared = {
+        **pseudo_fields,
+        **{field.name: _with_keyword_only(field, keyword_only[field.name]) for field in fields(struct)},
+    }
+    return {name: declared[name] for name in order if name in declared}
+
+
+def _keyword_only_flags(struct: type[Struct]) -> dict[str, bool]:
+    declared = getattr(struct, "__dataclass_fields__", {})
     return {
-        name: real_fields[name] if name in real_fields else pseudo_fields[name]
-        for name in order
-        if name in real_fields or name in pseudo_fields
+        record.name: field.kw_only is True if isinstance(field, dataclasses.Field) else record.kw_only
+        for record in salix.fields(struct)
+        for field in (declared.get(record.name, record.default),)
     }
 
 
@@ -182,56 +186,37 @@ def fields(cls: Any) -> tuple[dataclasses.Field[Any], ...]:
     annotation_map: dict[str, Any] = {}
     metadata_map: dict[str, Any] = {}
     no_init_names: set[str] = set()
-    kw_only_names: set[str] = set()
-    for base in reversed(struct.__mro__):
-        factory_map.update(_factories.get(base, {}))
-        annotation_map.update(inspect.get_annotations(base))
-        metadata_map.update(_field_metadata.get(base, {}))
-    default_map = dict(
-        zip(
-            struct.__struct_fields__[
-                len(struct.__struct_fields__) - len(struct.__struct_defaults__) :
-            ],
-            struct.__struct_defaults__,
-            strict=True,
-        )
-    )
     redeclared = _redeclared.get(struct)
     if redeclared is None:
         redeclared = _redeclared_names(struct)
         _redeclared[struct] = redeclared
-    no_init_names = set()
-    kw_only_names = set()
     for base in reversed(struct.__mro__):
+        factory_map.update(_factories.get(base, {}))
+        annotation_map.update(inspect.get_annotations(base))
+        metadata_map.update(_field_metadata.get(base, {}))
         no_init_names.difference_update(_redeclared.get(base, frozenset()))
         no_init_names.update(_no_init.get(base, frozenset()))
-        kw_only_names.difference_update(_redeclared.get(base, frozenset()))
-        kw_only_names.update(_kw_only.get(base, frozenset()))
     own_factories = _factories.get(struct, {})
-    factory_map = {
-        name: factory
-        for name, factory in factory_map.items()
-        if name in own_factories
-        or (name not in redeclared and default_map.get(name) is _PLACEHOLDER)
-    }
+    keyword_only = _keyword_only_flags(struct)
     return tuple(
-        _build_fields(
-            struct.__struct_fields__,
-            struct.__struct_annotations__,
-            struct.__struct_defaults__,
-            struct.__struct_metadata__,
-            factory_map,
-            annotation_map,
-            metadata_map,
-            no_init_names,
-            kw_only_names,
-            _merged_field_flags(struct),
-        ).values()
+        _build_field(
+            record,
+            factory_map.get(record.name)
+            if record.name in own_factories
+            or (record.name not in redeclared and record.default is _PLACEHOLDER)
+            else None,
+            annotation_map.get(record.name, record.type),
+            metadata_map.get(record.name, {}),
+            record.name not in no_init_names,
+            keyword_only[record.name],
+            _merged_field_flags(struct).get(record.name, (True, True, None)),
+        )
+        for record in salix.fields(struct)
     )
 
 
 def _asdict_value(value: Any) -> Any:
-    if is_struct(value):
+    if is_dataclass(value) and not isinstance(value, type):
         return asdict(value)
     if isinstance(value, list):
         return [_asdict_value(item) for item in value]

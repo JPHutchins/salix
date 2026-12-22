@@ -15,7 +15,6 @@ _factories: weakref.WeakKeyDictionary[type[Any], dict[str, Callable[[], Any]]] =
     weakref.WeakKeyDictionary()
 )
 _no_init: weakref.WeakKeyDictionary[type[Any], frozenset[str]] = weakref.WeakKeyDictionary()
-_kw_only: weakref.WeakKeyDictionary[type[Any], frozenset[str]] = weakref.WeakKeyDictionary()
 _field_metadata: weakref.WeakKeyDictionary[type[Any], dict[str, Any]] = weakref.WeakKeyDictionary()
 _field_flags: weakref.WeakKeyDictionary[
     type[Any], dict[str, tuple[bool, bool, bool | None]]

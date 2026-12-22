@@ -2,13 +2,15 @@ import dataclasses
 import inspect
 import sys
 from collections.abc import Callable
-from types import FrameType
+from types import FrameType, FunctionType
 from typing import Any, TypeVar, cast
 
+import salix
 from salix import Struct
 
 from .methods import (
     _dataclass_params,
+    _declared_keyword_only,
     _deepcopy_factory,
     _make_eq,
     _make_hash,
@@ -20,6 +22,7 @@ from .methods import (
     _needs_factory_default,
     _params_equal,
     _rebind_class_cells,
+    _specifiers,
     _stock_mutable_raises,
     _translate_field,
 )
@@ -29,7 +32,6 @@ from .state import (
     _field_flags,
     _field_metadata,
     _is_non_field_annotation,
-    _kw_only,
     _merged_field_flags,
     _merged_flags_cache,
     _no_init,
@@ -38,12 +40,13 @@ from .state import (
 )
 from .stock import (
     _SALIX_MEMBERS,
-    _build_fields,
     _initvar_plan,
+    _keyword_only_flags,
     _merged_dataclass_fields,
     _pseudo_field,
     _pseudo_init_param,
     _stash_pseudo_defaults,
+    _with_keyword_only,
     is_struct,
 )
 
@@ -72,39 +75,23 @@ def _rebuild_struct_subclass(
 ) -> type[_T]:
     struct = cast(type[Struct], cls)
     names = struct.__struct_fields__
-    defaults = struct.__struct_defaults__
+    records = {record.name: record for record in salix.fields(struct)}
     inherited_factories: dict[str, Callable[[], Any]] = {}
     no_init: set[str] = set()
-    kw_only_names: set[str] = set()
     for base in reversed(struct.__mro__[1:]):
         no_init.difference_update(_redeclared.get(base, frozenset()))
         no_init.update(_no_init.get(base, frozenset()))
-        kw_only_names.difference_update(_redeclared.get(base, frozenset()))
-        kw_only_names.update(_kw_only.get(base, frozenset()))
     for base in reversed(struct.__mro__):
         inherited_factories.update(_factories.get(base, {}))
-    inherited = {
-        name
-        for base in cls.__bases__
-        if is_struct(base)
-        for name in cast(type[Struct], base).__struct_fields__
-    }
-    own_names = [name for name in names if name not in inherited]
     redeclared = _redeclared_names(struct)
-    no_init -= redeclared
-    kw_only_names -= redeclared
+    no_init.difference_update(inspect.get_annotations(cls))
     inherited_factories = {
         name: factory
         for name, factory in inherited_factories.items()
         if name not in redeclared
     }
-    defaulted = names[len(names) - len(defaults) :] if defaults else ()
-    default_map = dict(zip(defaulted, defaults, strict=True))
-    kw_only_overridden = {
-        name
-        for name in redeclared
-        if isinstance(default_map.get(name), dataclasses.Field)
-        and default_map[name].kw_only is False
+    default_map = {
+        name: record.default for name, record in records.items() if record.default is not salix.MISSING
     }
     if _params_equal(
         cls.__dict__.get("__dataclass_params__"),
@@ -119,30 +106,18 @@ def _rebuild_struct_subclass(
         if not isinstance(default_map.get(name), dataclasses.Field):
             field_flags_map[name] = (True, True, None)
     for name, value in default_map.items():
-        if value is _PLACEHOLDER and name in redeclared:
-            continue
-        if (
-            value is _PLACEHOLDER
-            and name in inherited_factories
-            and name not in own_names
-        ):
-            factories.append((name, inherited_factories[name]))
-            namespace[name] = _PLACEHOLDER
+        if value is _PLACEHOLDER and (name in redeclared or name not in inherited_factories):
             continue
         if isinstance(value, dataclasses.Field):
             translated = _translate_field(cls.__name__, name, value)
             if translated.factory is not None:
                 factories.append((name, translated.factory))
-                if translated.default is not dataclasses.MISSING:
-                    namespace[name] = translated.default
-            elif translated.default is not dataclasses.MISSING:
+            if translated.default is not dataclasses.MISSING:
                 namespace[name] = translated.default
             if translated.metadata:
                 field_metadata[name] = translated.metadata
             if not translated.init:
                 no_init.add(name)
-            if translated.kw_only:
-                kw_only_names.add(name)
             field_flags_map[name] = (translated.compare, translated.repr, translated.hash)
             continue
         if _stock_mutable_raises(value):
@@ -173,8 +148,21 @@ def _rebuild_struct_subclass(
         for base in reversed(struct.__mro__[1:])
         for name, entry in base.__dict__.get("__dataclass_fields__", {}).items()
     }
+    inherited_defaults = {
+        name: default
+        for name, default in [
+            *((name, entry.default) for name, entry in inherited_fields.items()),
+            *(
+                (record.name, record.default)
+                for base in filter(is_struct, reversed(cls.__bases__))
+                for record in salix.fields(cast(type[Struct], base))
+            ),
+        ]
+        if name in no_init or "__init__" in cls.__dict__
+        if default is not salix.MISSING and default is not dataclasses.MISSING
+    }
     pseudo_fields = {
-        name: _pseudo_field(cls, name, own_annotations[name], kw_only)
+        name: _pseudo_field(cls, name, own_annotations[name])
         if name in own_annotations
         else inherited_fields[name]
         for name in dict.fromkeys([*inherited_fields, *own_annotations])
@@ -194,59 +182,69 @@ def _rebuild_struct_subclass(
         namespace["__post_init__"] = _make_post_init(
             list(merged.items()), getattr(cls, "__post_init__", None), initvar_names
         )
-    stored_params = cls.__dict__.get("__dataclass_params__")
-    kw_only_changed = stored_params is not None and bool(getattr(stored_params, "kw_only", False)) != kw_only
-    required_kw_only = {
-        name
-        for name in names
-        if (name in kw_only_names or (kw_only and name in own_names))
-        and namespace.get(name, dataclasses.MISSING) is dataclasses.MISSING
+    declared = {**default_map, **pseudo_fields}
+    kw_only_choices = {
+        name: declared[name].kw_only
+        if isinstance(declared.get(name), dataclasses.Field)
+        else dataclasses.MISSING
+        if "__dataclass_params__" in cls.__dict__ or not records[name].kw_only
+        else True
+        for name in own_annotations
+        if name in records or name in initvar_names
     }
+    is_exception = issubclass(cls, BaseException)
+    new_fields = own_annotations.keys() & set(names) - redeclared
+    unfilled = {name for name in new_fields if namespace.get(name, _PLACEHOLDER) is _PLACEHOLDER}
+    synthesizes_init = "__init__" not in namespace and (
+        no_init
+        or initvar_options
+        or (
+            (init or (is_exception and (unfilled if isinstance(cls.__init__, FunctionType) else new_fields)))
+            and (
+                kw_only
+                or any(isinstance(entry, dataclasses.Field) and entry.kw_only is True for entry in declared.values())
+                or redeclared
+                or (init and isinstance(cls.__init__, FunctionType))
+            )
+        )
+    )
+    own_initvars = own_annotations.keys() & set(initvar_names)
+    keyword_only = {
+        **_keyword_only_flags(struct),
+        **(
+            _declared_keyword_only(own_annotations, kw_only_choices, kw_only)
+            if synthesizes_init or own_initvars or is_exception
+            else {}
+        ),
+    }
+    pseudo_fields.update(
+        {name: _with_keyword_only(pseudo_fields[name], keyword_only[name]) for name in own_initvars}
+    )
     annotation_map: dict[str, Any] = {}
-    metadata_map: dict[str, Any] = {}
     for base in reversed(struct.__mro__):
         annotation_map.update(inspect.get_annotations(base))
-        metadata_map.update(_field_metadata.get(base, {}))
-    metadata_map.update(field_metadata)
     field_order = tuple(
         name
         for name in dict.fromkeys([*annotation_map, *names])
         if name in names or name in pseudo_fields
     )
-    if (
-        no_init or kw_only_names or kw_only or kw_only_changed or redeclared or required_kw_only or initvar_options
-    ) and (
-        "__init__" not in cls.__dict__
-        or getattr(cls.__dict__.get("__init__"), "_shim_synthesized", False)
-    ):
+    if synthesizes_init:
         namespace["__init__"] = _make_init(
             [
                 _pseudo_init_param(pseudo_fields[name])
                 if name in pseudo_fields
                 else (
                     name,
-                    dataclasses.MISSING
-                    if name in required_kw_only
-                    else namespace.get(name, dataclasses.MISSING),
-                    name in kw_only_names
-                    or (
-                        kw_only
-                        and (
-                            name in own_names
-                            or (name in redeclared and name not in kw_only_overridden)
-                        )
-                    ),
+                    namespace.get(name, dataclasses.MISSING),
+                    keyword_only[name] or (is_exception and not init and name in new_fields),
                     False,
                 )
                 for name in field_order
                 if name not in no_init
                 and (name not in pseudo_fields or (name in initvar_names and pseudo_fields[name].init))
-            ]
+            ],
+            hasattr(cls, "__post_init__") or bool(merged),
         )
-    if kw_only:
-        kw_only_names.update(own_names)
-        kw_only_names.update(redeclared - kw_only_overridden)
-    namespace.update({name: _PLACEHOLDER for name in required_kw_only})
     merged_flags = {
         **_merged_field_flags(struct),
         **field_flags_map,
@@ -266,38 +264,31 @@ def _rebuild_struct_subclass(
         namespace["__repr__"] = _make_repr()
     if unsafe_hash or (eq and frozen and hash_restricted):
         namespace["__hash__"] = _make_hash()
-    real_fields = _build_fields(
-        names,
-        struct.__struct_annotations__,
-        tuple(
-            dataclasses.MISSING
-            if name in required_kw_only
-            else namespace.get(name, dataclasses.MISSING)
-            for name in names
-        ),
-        struct.__struct_metadata__,
-        merged,
-        annotation_map,
-        metadata_map,
-        no_init,
-        kw_only_names,
-        merged_flags,
-    )
-    namespace["__dataclass_fields__"] = _merged_dataclass_fields(field_order, real_fields, pseudo_fields)
     namespace["__dataclass_params__"] = _dataclass_params(init, repr, eq, order, unsafe_hash, frozen, match_args, kw_only)
     namespace["__qualname__"] = cls.__qualname__
     if not names and _called_from_init_subclass(cls):
         return cls
 
-
-    field_name_set = frozenset(names)
     built = cast(Any, type(cls))(
         cls.__name__,
         cls.__bases__,
         {
-            key: value
-            for key, value in namespace.items()
-            if key not in field_name_set or key in own_annotations
+            **{key: value for key, value in namespace.items() if key not in names},
+            **_specifiers(
+                dict.fromkeys(kw_only_choices, dataclasses.MISSING) if is_exception else kw_only_choices,
+                namespace,
+                {
+                    name: _PLACEHOLDER
+                    for index, name in enumerate(names)
+                    if is_exception and any(keyword_only.values())
+                    if not {
+                        *namespace,
+                        *inherited_defaults,
+                        *(entry for entry in names if keyword_only[entry] and (synthesizes_init or entry not in own_annotations)),
+                    }.isdisjoint(names[: index + 1])
+                }
+                | inherited_defaults,
+            ),
         },
         frozen=frozen,
         eq=eq,
@@ -305,17 +296,24 @@ def _rebuild_struct_subclass(
         repr=repr,
         match_args=match_args,
         weakref=True,
+        kw_only=kw_only and not is_exception,
     )
+    if match_args:
+        built.__match_args__ = tuple(name for name in built.__match_args__ if name not in no_init)  # type: ignore[misc]
     if merged:
         _factories[built] = merged
     if no_init:
         _no_init[built] = frozenset(no_init)
-    _kw_only[built] = frozenset(kw_only_names)
-    if field_metadata:
-        _field_metadata[built] = field_metadata
+    _field_metadata[built] = {**_field_metadata.get(struct, {}), **field_metadata}
     if merged_flags:
         _merged_flags_cache.pop(built, None)
         _field_flags[built] = merged_flags
     _redeclared[built] = redeclared
+    built.__dataclass_fields__ = _merged_dataclass_fields(
+        field_order,
+        built,
+        pseudo_fields,
+        keyword_only if is_exception else {record.name: record.kw_only for record in salix.fields(built)},
+    )
     _rebind_class_cells(cast(type[Any], built), cls)
     return cast(type[_T], built)

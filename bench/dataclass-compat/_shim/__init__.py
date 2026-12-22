@@ -2,7 +2,7 @@ import dataclasses
 import inspect
 import sys
 from collections.abc import Callable
-from types import FrameType
+from types import FrameType, FunctionType
 from typing import Any, TypeVar, cast
 
 import salix
@@ -10,6 +10,7 @@ from salix import Struct
 
 from .methods import (
     _dataclass_params,
+    _declared_keyword_only,
     _deepcopy_factory,
     _make_eq,
     _make_hash,
@@ -20,6 +21,7 @@ from .methods import (
     _mutable_default_or_raise,
     _needs_factory_default,
     _rebind_class_cells,
+    _specifiers,
     _stock_mutable_raises,
     _translate_field,
 )
@@ -32,24 +34,23 @@ from .state import (
     _field_flags,
     _field_metadata,
     _included_prefixes,
-    _is_classvar,
     _is_initvar,
     _is_non_field_annotation,
-    _kw_only,
     _merged_flags_cache,
     _no_init,
     _redeclared,
 )
 from .stock import (
     _SALIX_MEMBERS,
-    _build_fields,
     _builder_for,
     _initvar_plan,
+    _keyword_only_flags,
     _merged_dataclass_fields,
     _pseudo_field,
     _pseudo_init_param,
     _stash_pseudo_defaults,
     _to_stock,
+    _with_keyword_only,
     asdict,
     fields,
     is_dataclass,
@@ -80,7 +81,8 @@ def _caller_excluded() -> bool:
 
 def _needs_stock_fallback(bases: tuple[type[Any], ...]) -> bool:
     return any(
-        (
+        issubclass(base, BaseException)
+        or (
             base is not object
             and not base.__flags__ & _PY_TPFLAGS_HEAPTYPE
         )
@@ -128,11 +130,11 @@ def dataclass(
         namespace: dict[str, Any] = {}
         factories: list[tuple[str, Callable[[], Any]]] = []
         no_init: set[str] = set()
-        kw_only_names: set[str] = set()
+        kw_only_choices: dict[str, Any] = {}
         field_metadata: dict[str, Any] = {}
         field_flags_map: dict[str, tuple[bool, bool, bool | None]] = {}
         declared_pseudo_fields = {
-            name: _pseudo_field(cls, name, annotation, kw_only)
+            name: _pseudo_field(cls, name, annotation)
             for name, annotation in body_annotations.items()
             if _is_non_field_annotation(annotation)
         }
@@ -145,7 +147,7 @@ def dataclass(
         for name, value in cls.__dict__.items():
             if name in _SALIX_MEMBERS:
                 continue
-            if name in pseudo_fields:
+            if name in declared_pseudo_fields:
                 continue
             if isinstance(value, dataclasses.Field):
                 if name not in body_annotations:
@@ -153,16 +155,13 @@ def dataclass(
                 translated = _translate_field(cls.__name__, name, value)
                 if translated.factory is not None:
                     factories.append((name, translated.factory))
-                    if translated.default is not dataclasses.MISSING:
-                        namespace[name] = translated.default
-                elif translated.default is not dataclasses.MISSING:
+                if translated.default is not dataclasses.MISSING:
                     namespace[name] = translated.default
                 if translated.metadata:
                     field_metadata[name] = translated.metadata
                 if not translated.init:
                     no_init.add(name)
-                if translated.kw_only:
-                    kw_only_names.add(name)
+                kw_only_choices[name] = value.kw_only
                 field_flags_map[name] = (translated.compare, translated.repr, translated.hash)
             elif name in body_annotations and _stock_mutable_raises(value):
                 _mutable_default_or_raise(name, value)
@@ -180,47 +179,47 @@ def dataclass(
             for name, annotation in body_annotations.items()
             if name not in declared_pseudo_fields or name in pseudo_fields
         }
-        field_names = tuple(name for name in body_annotations if not _is_non_field_annotation(body_annotations[name]))
-        required_kw_only = {
-            name
-            for name in field_names
-            if (name in kw_only_names or kw_only)
-            and name not in namespace
-        }
+        kw_only_choices.update({name: pseudo_fields[name].kw_only for name in initvar_names})
+        synthesizes_init = "__init__" not in cls.__dict__ and (
+            no_init
+            or initvar_options
+            or kw_only
+            or True in kw_only_choices.values()
+            or cls.__doc__ is not None
+            or isinstance(cls.__init__, FunctionType)
+        )
+        keyword_only = (
+            _declared_keyword_only(namespace["__annotations__"], kw_only_choices, kw_only)
+            if synthesizes_init or initvar_names
+            else {}
+        )
+        pseudo_fields.update(
+            {name: _with_keyword_only(pseudo_fields[name], keyword_only[name]) for name in initvar_names}
+        )
         if factories:
             namespace["__post_init__"] = _make_post_init(
                 factories,
                 getattr(cls, "__post_init__", None),
                 tuple(name for name in body_annotations if name in initvar_names),
             )
-        if (
-            no_init
-            or kw_only_names
-            or kw_only
-            or initvar_options
-            or cls.__doc__ is not None
-        ) and "__init__" not in cls.__dict__:
+        if synthesizes_init:
             namespace["__init__"] = _make_init(
                 [
                     _pseudo_init_param(pseudo_fields[name])
                     if name in initvar_names
                     else (
                         name,
-                        dataclasses.MISSING
-                        if name in required_kw_only
-                        else namespace.get(name, dataclasses.MISSING),
-                        name in kw_only_names or kw_only,
+                        namespace.get(name, dataclasses.MISSING),
+                        keyword_only[name],
                         False,
                     )
                     for name in body_annotations
-                    if name not in no_init
-                    and not _is_classvar(body_annotations[name])
+                    if name in keyword_only
+                    and name not in no_init
                     and (name not in initvar_names or pseudo_fields[name].init)
-                ]
+                ],
+                "__post_init__" in namespace or hasattr(cls, "__post_init__"),
             )
-        if kw_only:
-            kw_only_names.update(field_names)
-        namespace.update({name: _PLACEHOLDER for name in required_kw_only})
         hash_restricted = any(
             flags[2] is False or not flags[0] for flags in field_flags_map.values()
         )
@@ -236,47 +235,39 @@ def dataclass(
             namespace["__repr__"] = _make_repr()
         if unsafe_hash or (eq and frozen and hash_restricted):
             namespace["__hash__"] = _make_hash()
-        real_fields = _build_fields(
-            field_names,
-            tuple(body_annotations[name] for name in field_names),
-            tuple(
-                dataclasses.MISSING
-                if name in required_kw_only or name not in namespace
-                else namespace[name]
-                for name in field_names
-            ),
-            tuple(() for _ in field_names),
-            dict(factories),
-            {name: body_annotations[name] for name in field_names},
-            field_metadata,
-            no_init,
-            kw_only_names,
-            field_flags_map,
-        )
-        namespace["__dataclass_fields__"] = _merged_dataclass_fields(body_annotations, real_fields, pseudo_fields)
         namespace["__dataclass_params__"] = _dataclass_params(init, repr, eq, order, unsafe_hash, frozen, match_args, kw_only)
         namespace["__qualname__"] = cls.__qualname__
         built = _builder_for(type(cls))(
             cls.__name__,
             (Struct, *cls.__bases__),
-            namespace,
+            {
+                **namespace,
+                **_specifiers(kw_only_choices, namespace, {}),
+            },
             frozen=frozen,
             eq=eq,
             order=order,
             repr=repr,
             match_args=match_args,
             weakref=True,
+            kw_only=kw_only,
         )
         if factories:
             _factories[built] = dict(factories)
         _no_init[built] = frozenset(no_init)
-        _kw_only[built] = frozenset(kw_only_names)
         if field_metadata:
             _field_metadata[built] = field_metadata
         if field_flags_map:
             _merged_flags_cache.pop(built, None)
             _field_flags[built] = field_flags_map
         _redeclared[built] = frozenset()
+        cast(Any, built).__dataclass_fields__ = _merged_dataclass_fields(
+            body_annotations, built, pseudo_fields, _keyword_only_flags(built)
+        )
+        if match_args and "__match_args__" not in cls.__dict__:
+            cast(Any, built).__match_args__ = tuple(  # type: ignore[misc]
+                name for name in cast(Any, built).__match_args__ if name not in no_init
+            )
         _rebind_class_cells(cast(type[Any], built), cls)
         return cast(type[_T], built)
 
