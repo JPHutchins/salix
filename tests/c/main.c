@@ -30,6 +30,7 @@ int main(void) {
 	deepcopy_tests();
 	exceptions_tests();
 	fields_tests();
+	flat_tuple_tests();
 	forms_tests();
 	handoff_tests();
 	init_owner_tests();

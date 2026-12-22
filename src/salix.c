@@ -10,6 +10,7 @@
 
 #include "construct.h"
 #include "fields.h"
+#include "flat_tuple.h"
 #include "getter.h"
 #include "introspection.h"
 #include "meta/settle/settle.h"
@@ -81,6 +82,12 @@ static PyMethodDef struct_functions[] = {
 		.ml_meth = (PyCFunction)(void (*)(void)) Struct_getter,
 		.ml_flags = METH_FASTCALL,
 		.ml_doc = "getter(owner, field) -- a function that reads one field of a struct.",
+	},
+	{
+		.ml_name = "flat_tuple",
+		.ml_meth = (PyCFunction)(void (*)(void)) Struct_flat_tuple,
+		.ml_flags = METH_FASTCALL,
+		.ml_doc = "flat_tuple(pieces, items) -- the pieces of every item, joined into one tuple.",
 	},
 	{.ml_name = NULL},
 };
