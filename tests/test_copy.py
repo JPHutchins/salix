@@ -371,10 +371,13 @@ def test_the_salix_module_lives_exactly_as_long_as_a_struct_object_can_reach_it(
         alive_before_the_copies = module() is not None
         instance = {instance}
         copies = copy.copy(instance).x is instance.x and copy.deepcopy(instance).x == [1]
+        gc.collect()
+        alive_after_the_copies = module() is not None
+        imported_again = 'salix' in sys.modules
         del instance, kept
         gc.collect()
-        print(alive_before_the_copies, copies, module() is None)
-    """) == "True True True"
+        print(alive_before_the_copies, copies, alive_after_the_copies, imported_again, module() is None)
+    """) == "True True True False True"
 
 
 @starts_a_subprocess
