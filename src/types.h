@@ -267,7 +267,7 @@ static inline struct slot_pair struct_slot_pair_ref(
 static inline void struct_slots_ref_into(
 	StructType const * const type,
 	PyObject * const self,
-	PyObject * const values,
+	PyObject * * const values,
 	PyObject * const missing
 ) {
 	STRUCT_BEGIN_CRITICAL_SECTION(self);
@@ -275,7 +275,7 @@ static inline void struct_slots_ref_into(
 	for (Py_ssize_t i = 0; i < type->struct_field_count; ++i) {
 		PyObject * const value = *struct_slot(type, self, i);
 
-		PyTuple_SET_ITEM(values, i, value != NULL ? Py_NewRef(value) : Py_XNewRef(missing));
+		values[i] = value != NULL ? Py_NewRef(value) : Py_XNewRef(missing);
 	}
 
 	STRUCT_END_CRITICAL_SECTION();
