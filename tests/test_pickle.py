@@ -1,11 +1,16 @@
 import copy
 import copyreg
+import gc
 import pickle
 import sys
+import sysconfig
+import weakref
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from dataclasses import InitVar
+from functools import partial
+from typing import ClassVar, NamedTuple, TypeVar
 
 import pytest
 
@@ -234,6 +239,719 @@ def test_a_non_struct_restore_reads_the_state_as_it_was_passed() -> None:
 
     assert emptied[0] == "a"
     assert vars(restored) == {"a": 1, "b": 2, "c": 3}
+
+
+class Triple(Struct, frozen=False):
+    x: object = 0
+    y: object = 0
+    z: object = 0
+
+
+class WithDictPair(Struct, Dicted, frozen=False):
+    x: object = 0
+    y: object = 0
+
+
+class OnDelete:
+    def __init__(self, action: Callable[[], None]) -> None:
+        self.action = action
+
+    def __del__(self) -> None:
+        self.action()
+
+
+def rewriting(state: dict[str, object]) -> Callable[[], None]:
+    return lambda: state.update(dict.fromkeys(state, "rewritten"))
+
+
+class TextKey(str):
+    pass
+
+
+class ActingKey(str):
+    actions: list[Callable[[], None]]
+
+    def act(self) -> None:
+        if self.actions:
+            self.actions.pop()()
+
+
+Key = TypeVar("Key", bound=ActingKey)
+
+
+def acting(key_type: type[Key], text: str, actions: list[Callable[[], None]]) -> Key:
+    key = key_type(text)
+    key.actions = actions
+
+    return key
+
+
+class ActingOnHash(ActingKey):
+    def __hash__(self) -> int:
+        self.act()
+        return str.__hash__(self)
+
+
+class ActingOnComparison(ActingKey):
+    __hash__ = str.__hash__
+
+    def __eq__(self, other: object) -> bool:
+        self.act()
+        return str.__eq__(self, other)
+
+
+class CollidingOnComparison(ActingOnComparison):
+    def __hash__(self) -> int:
+        return 1
+
+
+@pytest.mark.parametrize("only_set_field", ["x", "y"])
+@pytest.mark.parametrize("key", [str, TextKey])
+def test_a_live_restore_reads_the_fields_as_they_were_passed(key: type[str], only_set_field: str) -> None:
+    slots: dict[str, object] = {key("x"): 1, key("y"): 2, key("z"): 3}
+    live = Triple.__new__(Triple)
+    setattr(live, only_set_field, OnDelete(rewriting(slots)))
+    live.__setstate__((None, slots))
+
+    assert slots == {"x": "rewritten", "y": "rewritten", "z": "rewritten"}
+    assert (live.x, live.y, live.z) == (1, 2, 3)
+
+
+def test_a_restore_over_a_set_co_base_slot_reads_the_fields_as_they_were_passed() -> None:
+    slots: dict[str, object] = {"extra": 1, "x": 2}
+    live = CoBase.__new__(CoBase)
+    live.extra = OnDelete(rewriting(slots))
+    live.__setstate__((None, slots))
+
+    assert slots == {"extra": "rewritten", "x": "rewritten"}
+    assert (live.extra, live.x) == (1, 2)
+
+
+@pytest.mark.parametrize("key", [str, TextKey])
+def test_a_partial_live_restore_shows_the_collector_no_unfinished_tuple(key: type[str]) -> None:
+    visited: list[int] = []
+    live = Triple.__new__(Triple)
+    live.x = OnDelete(
+        lambda: visited.append(sum(len(list(found)) for found in gc.get_objects() if type(found) is tuple))
+    )
+    live.y = "old"
+    live.__setstate__((None, {key("x"): 1}))
+
+    assert len(visited) == 1
+    assert (live.x, live.y) == (1, "old")
+
+
+def test_a_fresh_restore_accepts_an_empty_instance_dict_for_a_struct_without_one() -> None:
+    fresh = Triple.__new__(Triple)
+    fresh.__setstate__(({}, {"x": 1, "y": 2, "z": 3}))
+
+    assert (fresh.x, fresh.y, fresh.z) == (1, 2, 3)
+
+
+class CoBaseWithDict(CoBase, Dicted, frozen=False):
+    pass
+
+
+def test_a_restore_fills_the_instance_dict_a_slot_name_s_hash_replaced() -> None:
+    key_actions: list[Callable[[], None]] = []
+    fresh = CoBaseWithDict.__new__(CoBaseWithDict)
+    slots: dict[str, object] = {acting(ActingOnHash, "extra", key_actions): 1, "x": 2}
+    key_actions.append(lambda: setattr(fresh, "__dict__", {"replaced": True}))
+    fresh.__setstate__(({"a": 1}, slots))
+
+    assert vars(fresh) == {"replaced": True, "a": 1}
+
+
+needs_the_shared_state_read_in_place = pytest.mark.skipif(
+    bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+    reason="a free-threaded build copies the shared state with PyDict_Copy first",
+)
+
+
+class WithoutX(WithDictPair, frozen=False):
+    x: ClassVar[object] = "class"
+
+
+@needs_the_shared_state_read_in_place
+def test_a_live_restore_fills_the_fields_of_the_class_it_started_with() -> None:
+    live = WithoutX("old")
+
+    class Switching(HidingItsEntries):
+        def keys(self) -> tuple[str, ...]:
+            live.__class__ = WithDictPair
+            return ()
+
+    live.__setstate__((Switching(a=1), {"y": 1}))
+
+    assert type(live) is WithDictPair
+    assert live.y == 1
+
+
+def test_a_live_restore_refuses_an_unknown_slot_and_keeps_its_fields() -> None:
+    live = Triple(1, 2, 3)
+
+    with pytest.raises(TypeError, match="'unknown', which is not a slot of the struct"):
+        live.__setstate__((None, {"x": "new", "unknown": 0}))
+
+    assert (live.x, live.y, live.z) == (1, 2, 3)
+
+
+def test_a_live_restore_compares_no_field_names_before_it_has_read_the_slots() -> None:
+    key_actions: list[Callable[[], None]] = []
+    slots: dict[str, object] = {acting(ActingOnComparison, "x", key_actions): 1, "y": 2, "z": 3}
+    live = Triple("old", "old", "old")
+    key_actions.append(rewriting(slots))
+    live.__setstate__((None, slots))
+    key_actions.clear()
+
+    assert (live.x, live.y, live.z) == (1, 2, 3)
+
+
+@pytest.mark.parametrize("mapping", [dict, OrderedDict])
+def test_a_live_restore_reads_the_instance_dict_as_it_was_passed(mapping: type[dict[str, object]]) -> None:
+    instance_dict = mapping(a=1, b=2)
+    live = WithDict.__new__(WithDict)
+    live.a = OnDelete(rewriting(instance_dict))
+    live.__setstate__((instance_dict, None))
+
+    assert instance_dict == {"a": "rewritten", "b": "rewritten"}
+    assert vars(live) == {"a": 1, "b": 2}
+
+
+def test_an_instance_dict_restores_in_its_own_order_beside_existing_entries() -> None:
+    instance_dict = OrderedDict(a=1, b=2)
+    instance_dict.move_to_end("a")
+    live = WithDict.__new__(WithDict)
+    live.note = 0
+    live.__setstate__((instance_dict, None))
+
+    assert list(vars(live)) == ["note", "b", "a"]
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_a_field_replaced_by_a_restore_leaves_the_instance_dict_as_it_was_passed(shared: bool) -> None:
+    instance_dict: dict[str, object] = {"x": 1}
+    live = WithDict(OnDelete(rewriting(instance_dict)))
+    live.__setstate__((instance_dict, instance_dict if shared else {"x": 1}))
+
+    assert instance_dict == {"x": "rewritten"}
+    assert (live.x, vars(live)) == (1, {"x": 1})
+
+
+def test_a_key_hashed_by_a_fresh_restore_leaves_the_slots_as_they_were_passed() -> None:
+    key_actions: list[Callable[[], None]] = []
+    slots: dict[str, object] = {acting(ActingOnHash, "extra", key_actions): 1, "x": 2}
+    fresh = CoBase.__new__(CoBase)
+    key_actions.append(rewriting(slots))
+    fresh.__setstate__((None, slots))
+
+    assert slots["x"] == "rewritten"
+    assert (fresh.extra, fresh.x) == (1, 2)
+
+
+@pytest.mark.parametrize("key_type", [ActingOnHash, ActingOnComparison])
+def test_a_fresh_restore_keeps_the_entry_its_own_key_removes_when_looked_up(key_type: type[ActingKey]) -> None:
+    key_actions: list[Callable[[], None]] = []
+    slots: dict[str, object] = {acting(key_type, "extra", key_actions): [0] * 1000}
+    fresh = CoBase.__new__(CoBase)
+    key_actions.append(slots.clear)
+    fresh.__setstate__((None, slots))
+
+    assert slots == {}
+    assert fresh.extra == [0] * 1000
+
+
+def test_a_slot_removed_from_the_state_by_an_earlier_key_s_hash_is_still_refused() -> None:
+    key_actions: list[Callable[[], None]] = []
+    slots: dict[str, object] = {acting(ActingOnHash, "extra", key_actions): 1, "z": 2}
+    fresh = CoBase.__new__(CoBase)
+    key_actions.append(lambda: slots.__delitem__("z"))
+
+    with pytest.raises(TypeError, match="'z', which is not a slot of the struct"):
+        fresh.__setstate__((None, slots))
+
+    assert slots == {"extra": 1}
+
+
+def test_a_class_dict_key_compared_by_a_fresh_restore_leaves_the_slots_as_they_were_passed() -> None:
+    key_actions: list[Callable[[], None]] = []
+    shadow = type(
+        "Shadow", (), {acting(ActingOnComparison, "extra", key_actions): 0, "__slots__": ()}
+    )
+
+    class Compared(Struct, shadow, Slotted, frozen=False):
+        x: object = 0
+
+    slots: dict[str, object] = {"extra": 1, "x": 2}
+    fresh = Compared.__new__(Compared)
+    key_actions.append(rewriting(slots))
+    fresh.__setstate__((None, slots))
+
+    assert slots == {"extra": "rewritten", "x": "rewritten"}
+    assert (Slotted.extra.__get__(fresh), fresh.x) == (1, 2)
+
+
+def test_keys_compared_by_a_fresh_restore_leave_the_instance_dict_as_it_was_passed() -> None:
+    key_actions: list[Callable[[], None]] = []
+    instance_dict: dict[str, object] = {
+        acting(CollidingOnComparison, "a", key_actions): 1,
+        acting(CollidingOnComparison, "b", key_actions): 2,
+        "c": 3,
+    }
+    fresh = WithDict.__new__(WithDict)
+    key_actions.append(lambda: instance_dict.update(c="rewritten"))
+    fresh.__setstate__((instance_dict, None))
+    key_actions.clear()
+
+    assert sorted(vars(fresh).items()) == [("a", 1), ("b", 2), ("c", 3)]
+
+
+@pytest.mark.parametrize("set_names", [(), ("note",)])
+def test_a_restore_reuses_the_hashes_the_instance_dict_was_built_with(set_names: tuple[str, ...]) -> None:
+    key_actions: list[Callable[[], None]] = []
+
+    def refuse() -> None:
+        raise ValueError("hashed again")
+
+    instance_dict: dict[str, object] = {acting(ActingOnHash, "hashed_once", key_actions): 1, "b": 2}
+    restored = WithDict.__new__(WithDict)
+    for name in set_names:
+        setattr(restored, name, 0)
+    key_actions.append(refuse)
+    restored.__setstate__((instance_dict, {"x": 7}))
+    key_actions.clear()
+
+    assert restored.x == 7
+    assert sorted(vars(restored)) == sorted(("hashed_once", "b", *set_names))
+
+
+class HidingItsEntries(dict[str, object]):
+    def __iter__(self) -> Iterator[str]:
+        return iter(())
+
+    def keys(self) -> tuple[str, ...]:
+        return ()
+
+
+@needs_the_shared_state_read_in_place
+def test_a_live_restore_reads_the_slots_a_dict_subclass_hides() -> None:
+    live = Triple("old", "old", "old")
+    live.__setstate__((None, HidingItsEntries(x=1, y=2, z=3)))
+
+    assert (live.x, live.y, live.z) == (1, 2, 3)
+
+
+@needs_the_shared_state_read_in_place
+def test_a_restore_compares_no_slot_names_of_a_dict_with_deleted_entries() -> None:
+    key_actions: list[Callable[[], None]] = []
+    slots: dict[str, object] = {str(index): index for index in range(40)}
+    slots.update({
+        acting(CollidingOnComparison, "x", key_actions): 1,
+        acting(CollidingOnComparison, "y", key_actions): 2,
+        "z": 3,
+    })
+    for index in range(40):
+        del slots[str(index)]
+    fresh = Triple.__new__(Triple)
+    key_actions.append(rewriting(slots))
+    fresh.__setstate__((None, slots))
+    unused_actions = len(key_actions)
+    key_actions.clear()
+
+    assert unused_actions == 1
+    assert (fresh.x, fresh.y, fresh.z) == (1, 2, 3)
+
+
+class ShowingAnAbsentEntry(dict[str, object]):
+    def __iter__(self) -> Iterator[str]:
+        return iter(("a",))
+
+    def keys(self) -> tuple[str, ...]:
+        return ("a",)
+
+    def __getitem__(self, name: str) -> object:
+        return "shown"
+
+
+@needs_the_shared_state_read_in_place
+def test_a_live_restore_keeps_the_class_it_started_with_alive() -> None:
+    dropped = type(
+        "Dropped", (WithDictPair,), {"__annotations__": {"x": ClassVar[object]}, "x": "class"}, frozen=False
+    )
+    reference = weakref.ref(dropped)
+    live = dropped("old")
+    del dropped
+    alive: list[bool] = []
+
+    class Dropping(HidingItsEntries):
+        def keys(self) -> tuple[str, ...]:
+            live.__class__ = WithDictPair
+            gc.collect()
+            alive.append(reference() is not None)
+            return ()
+
+    live.__setstate__((Dropping(a=1), {"y": 1}))
+
+    assert alive == [True]
+    assert live.y == 1
+
+
+@needs_the_shared_state_read_in_place
+def test_a_live_restore_refuses_the_instance_dict_a_dict_subclass_hides() -> None:
+    live = Triple(1, 2, 3)
+
+    with pytest.raises(AttributeError, match="has no instance __dict__"):
+        live.__setstate__((HidingItsEntries(a=1), None))
+
+
+class RaisingFromKeys(dict[str, object]):
+    error: type[BaseException] = ValueError
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(())
+
+    def keys(self) -> tuple[str, ...]:
+        raise self.error("keys raised")
+
+
+class InterruptedInKeys(RaisingFromKeys):
+    error = KeyboardInterrupt
+
+
+class FrozenWithDict(Struct, Dicted):
+    x: object = 0
+
+
+def frozen_with_an_instance_dict_entry() -> FrozenWithDict:
+    frozen = FrozenWithDict(1)
+    vars(frozen)["a"] = 0
+
+    return frozen
+
+
+@needs_the_shared_state_read_in_place
+@pytest.mark.parametrize(
+    ("receiver", "slots", "error", "message"),
+    [
+        (Triple(1), {"unknown": 0}, TypeError, "'unknown', which is not a slot of the struct"),
+        (CoBase(1), {TextKey("unknown"): 0}, TypeError, "'unknown', which is not a slot of the struct"),
+        (Triple.__new__(Triple), {"unknown": 0}, TypeError, "'unknown', which is not a slot of the struct"),
+        (WithDictPair(1), {1: 0}, TypeError, "names a slot with a int, not a str"),
+        (frozen_with_an_instance_dict_entry(), {"x": 2}, TypeError, "into a live frozen 'FrozenWithDict'"),
+        (frozen_with_an_instance_dict_entry(), None, TypeError, "into a live frozen 'FrozenWithDict'"),
+        (Triple(1), {"x": 2}, AttributeError, "has no instance __dict__"),
+        (Triple(1), None, AttributeError, "has no instance __dict__"),
+    ],
+)
+def test_a_refusal_comes_before_the_error_the_instance_dict_s_keys_raises(
+    receiver: Struct, slots: dict[str, object] | None, error: type[Exception], message: str
+) -> None:
+    with pytest.raises(error, match=message) as refusal:
+        receiver.__setstate__((RaisingFromKeys(a=1), slots))
+
+    assert refusal.value.__context__ is None
+
+
+def test_a_refusal_does_not_replace_an_interrupt() -> None:
+    with pytest.raises(KeyboardInterrupt):
+        Triple(1).__setstate__((InterruptedInKeys(a=1), {"unknown": 0}))
+
+
+@pytest.mark.parametrize("slots", [{"x": 2}, {TextKey("x"): 2}, None])
+def test_a_live_restore_that_is_not_refused_raises_the_error_the_instance_dict_s_keys_raises(
+    slots: dict[str, object] | None,
+) -> None:
+    live = WithDictPair(1)
+
+    with pytest.raises(ValueError, match="keys raised"):
+        live.__setstate__((RaisingFromKeys(a=1), slots))
+
+    assert live.x == 1
+    assert vars(live) == {}
+
+
+def test_a_live_restore_ignores_the_entries_an_empty_dict_subclass_shows() -> None:
+    without_dict, with_dict = Triple(1, 2, 3), WithDictPair(1, 2)
+    without_dict.__setstate__((ShowingAnAbsentEntry(), None))
+    with_dict.__setstate__((ShowingAnAbsentEntry(), None))
+
+    assert vars(with_dict) == {}
+
+
+needs_a_collection_without_bytecode = pytest.mark.skipif(
+    sys.version_info >= (3, 12),
+    reason="from 3.12 a collection waits for the next bytecode, and none runs before the restore has read the slots",
+)
+
+
+class CyclicOnDelete:
+    __slots__ = ("action", "cycle")
+
+    def __init__(self, action: Callable[[], None]) -> None:
+        self.cycle = self
+        self.action = action
+
+    def __del__(self) -> None:
+        self.action()
+
+
+class Restore(NamedTuple):
+    receiver: Struct
+    state: tuple[dict[str, object] | None, dict[str, object]]
+    finalizer: Callable[[], None]
+
+
+class Outcome(NamedTuple):
+    restore: Restore
+    refusal: str | None
+    collected_during_the_restore: bool
+
+
+def outcome_of_collecting(prepare: Callable[[], Restore], allocations: int) -> Outcome:
+    gc.collect()
+    restore = prepare()
+    progress: list[str] = []
+    progress_when_collected: list[list[str]] = []
+
+    def finalize() -> None:
+        progress_when_collected.append(progress.copy())
+        restore.finalizer()
+
+    steps_without_bytecode_between = map(
+        partial.__call__,
+        [
+            partial(progress.append, "started"),
+            partial(restore.receiver.__setstate__, restore.state),
+            partial(progress.append, "finished"),
+        ],
+    )
+    threshold = gc.get_threshold()
+    drained_free_list = [{} for _ in range(200)]
+    CyclicOnDelete(finalize)
+    gc.set_threshold(gc.get_count()[0] + allocations)
+    try:
+        list(steps_without_bytecode_between)
+        refusal = None
+    except TypeError as error:
+        refusal = str(error)
+    finally:
+        collected_during_the_restore = progress_when_collected == [["started"]]
+        gc.collect()
+        gc.set_threshold(*threshold)
+    drained_free_list.clear()
+
+    return Outcome(restore, refusal, collected_during_the_restore)
+
+
+def outcomes_of_collecting_at_each_allocation(prepare: Callable[[], Restore]) -> list[Outcome]:
+    outcomes = [outcome_of_collecting(prepare, allocations) for allocations in range(1, 10)]
+
+    assert any(outcome.collected_during_the_restore for outcome in outcomes)
+
+    return outcomes
+
+
+@needs_a_collection_without_bytecode
+@pytest.mark.parametrize("set_name", ["x", "note"])
+def test_a_restore_that_collects_garbage_reads_both_parts_at_one_moment(set_name: str) -> None:
+    def prepare() -> Restore:
+        instance_dict: dict[str, object] = {"removed": 0, "removed too": 0, "a": 1}
+        del instance_dict["removed"], instance_dict["removed too"]
+        slots: dict[str, object] = {"x": 1, "y": 1}
+        receiver = WithDictPair.__new__(WithDictPair)
+        setattr(receiver, set_name, "old")
+
+        def rewrite_both_parts() -> None:
+            rewriting(instance_dict)()
+            rewriting(slots)()
+
+        return Restore(receiver, (instance_dict, slots), rewrite_both_parts)
+
+    for (receiver, _, _), refusal, _ in outcomes_of_collecting_at_each_allocation(prepare):
+        assert refusal is None
+        assert len({receiver.x, receiver.y, receiver.a}) == 1
+
+
+@needs_a_collection_without_bytecode
+def test_a_restore_that_collects_garbage_reads_the_instance_dict_the_finalizer_filled() -> None:
+    def prepare() -> Restore:
+        instance_dict: dict[str, object] = {}
+        slots: dict[str, object] = {"x": 1, "y": 1}
+
+        def fill_and_rewrite() -> None:
+            instance_dict["a"] = "rewritten"
+            rewriting(slots)()
+
+        return Restore(WithDictPair("old", "old"), (instance_dict, slots), fill_and_rewrite)
+
+    for (receiver, _, _), refusal, _ in outcomes_of_collecting_at_each_allocation(prepare):
+        assert refusal is None
+        assert (receiver.x == "rewritten") == ("a" in vars(receiver))
+
+
+@needs_a_collection_without_bytecode
+def test_a_restore_that_collects_garbage_keeps_to_the_slots_it_has_copied() -> None:
+    def prepare() -> Restore:
+        slots: dict[str, object] = {"extra": 1}
+
+        class Refilling(HidingItsEntries):
+            def keys(self) -> tuple[str, ...]:
+                slots.update(x="late")
+                return ()
+
+        return Restore(CoBaseWithDict.__new__(CoBaseWithDict), (Refilling(a=1), slots), slots.clear)
+
+    for (receiver, _, _), refusal, _ in outcomes_of_collecting_at_each_allocation(prepare):
+        assert refusal is None
+        assert not hasattr(receiver, "x")
+
+
+class FrozenAfterwards(WithDictPair, frozen=True):
+    pass
+
+
+@needs_a_collection_without_bytecode
+def test_a_restore_that_collects_garbage_keeps_to_the_class_it_started_with() -> None:
+    def prepare() -> Restore:
+        receiver = WithDictPair("old", "old")
+
+        return Restore(
+            receiver, ({"a": 1}, {"x": 5}), lambda: setattr(receiver, "__class__", FrozenAfterwards)
+        )
+
+    for (receiver, _, _), refusal, collected_during in outcomes_of_collecting_at_each_allocation(prepare):
+        if collected_during:
+            assert refusal is None
+            assert (type(receiver), receiver.x, receiver.a) == (FrozenAfterwards, 5, 1)
+
+
+@needs_a_collection_without_bytecode
+def test_a_restore_that_collects_garbage_twice_keeps_the_class_it_started_with_alive() -> None:
+    unreachable_classes: list[type] = []
+    unreachable_when_read: list[list[str]] = []
+
+    class Resurrecting(type(WithDictPair)):
+        def __del__(cls) -> None:
+            unreachable_classes.append(cls)
+
+    def prepare() -> Restore:
+        unreachable_classes.clear()
+        classes = [Resurrecting(name, (WithDictPair,), {}, frozen=False) for name in ("Started", "Unused")]
+        receiver = classes[0]("old")
+        allocated: list[dict[str, object]] = []
+
+        class Observing(HidingItsEntries):
+            def keys(self) -> tuple[str, ...]:
+                unreachable_when_read.append([cls.__name__ for cls in unreachable_classes])
+                return ()
+
+        def drop_both_classes_and_collect_at_the_next_allocation() -> None:
+            receiver.__class__ = WithDictPair
+            classes.clear()
+            allocated.extend({} for _ in range(10))
+            gc.set_threshold(1, 0)
+
+        return Restore(
+            receiver, (Observing(a=1), {"x": 5}), drop_both_classes_and_collect_at_the_next_allocation
+        )
+
+    unreachable_after_a_collection_during_the_restore = [
+        unreachable
+        for outcome, unreachable in zip(
+            outcomes_of_collecting_at_each_allocation(prepare), unreachable_when_read, strict=True
+        )
+        if outcome.collected_during_the_restore
+    ]
+
+    assert ["Unused"] in unreachable_after_a_collection_during_the_restore
+    assert not any("Started" in unreachable for unreachable in unreachable_after_a_collection_during_the_restore)
+
+
+@needs_a_collection_without_bytecode
+def test_a_restore_that_collects_garbage_reads_the_slots_the_finalizer_left() -> None:
+    names = [f"name{index}" for index in range(24)]
+    wide = type("Wide", (Struct,), {"__annotations__": dict.fromkeys(names, object)}, frozen=False)
+
+    def prepare() -> Restore:
+        slots: dict[str, object] = {TextKey(name): 1 for name in names}
+
+        return Restore(wide(*["old"] * len(names)), (None, slots), lambda: slots.__delitem__(names[0]))
+
+    for (receiver, _, _), refusal, collected_during in outcomes_of_collecting_at_each_allocation(prepare):
+        assert refusal is None
+        assert all(getattr(receiver, name) == 1 for name in names[1:])
+        if collected_during:
+            assert getattr(receiver, names[0]) == "old"
+
+
+@needs_a_collection_without_bytecode
+def test_a_restore_finishes_when_every_collection_changes_the_slots_and_leaves_garbage() -> None:
+    names = [f"name{index}" for index in range(12)]
+    wide = type("Wide", (Struct,), {"__annotations__": dict.fromkeys(names, object)}, frozen=False)
+    most_collections = 1000
+    collections: list[int] = []
+
+    def prepare() -> Restore:
+        slots: dict[str, object] = {TextKey(name): 1 for name in names}
+        receiver = wide.__new__(wide)
+        allocated: list[dict[str, object]] = []
+        collections.append(0)
+
+        def change_the_slots_and_leave_garbage() -> None:
+            if hasattr(receiver, names[-1]) or collections[-1] == most_collections:
+                return
+            collections[-1] += 1
+            if names[0] in slots:
+                del slots[names[0]]
+            else:
+                slots[TextKey(names[0])] = 1
+            CyclicOnDelete(change_the_slots_and_leave_garbage)
+            allocated.extend({} for _ in range(10))
+            gc.set_threshold(1)
+
+        return Restore(receiver, (None, slots), change_the_slots_and_leave_garbage)
+
+    for allocations in range(1, 10):
+        assert outcome_of_collecting(prepare, allocations).refusal is None
+
+    assert 0 < max(collections) < most_collections
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_a_restore_leaves_automatic_collection_as_it_was(enabled: bool) -> None:
+    was_enabled = gc.isenabled()
+    (gc.enable if enabled else gc.disable)()
+    try:
+        fresh = CoBase.__new__(CoBase)
+        fresh.__setstate__((None, {"extra": 1, "x": 2}))
+        enabled_afterwards = gc.isenabled()
+    finally:
+        (gc.enable if was_enabled else gc.disable)()
+
+    assert enabled_afterwards == enabled
+    assert (fresh.extra, fresh.x) == (1, 2)
+
+
+@needs_a_collection_without_bytecode
+@pytest.mark.parametrize("live", [False, True])
+def test_a_restore_that_collects_garbage_refuses_the_slot_the_finalizer_added(live: bool) -> None:
+    def prepare() -> Restore:
+        slots: dict[str, object] = {"x": 1, "y": 2}
+
+        return Restore(
+            WithDictPair("old", "old") if live else WithDictPair.__new__(WithDictPair),
+            ({"a": 1}, slots),
+            lambda: slots.update(x="rewritten", unknown=3),
+        )
+
+    outcomes = outcomes_of_collecting_at_each_allocation(prepare)
+
+    assert {refusal is None for _, refusal, _ in outcomes} == {False, True}
+    for (receiver, _, _), refusal, _ in outcomes:
+        if refusal is None:
+            assert (receiver.x, receiver.y) == (1, 2)
+        else:
+            assert "'unknown', which is not a slot of the struct" in refusal
 
 
 @pytest.mark.parametrize("protocol", PROTOCOLS)
