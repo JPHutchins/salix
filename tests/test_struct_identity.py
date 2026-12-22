@@ -1,5 +1,9 @@
 import collections.abc
+import copy
+import pickle
+import sysconfig
 import weakref
+from typing import ClassVar, NoReturn
 
 import pytest
 
@@ -36,6 +40,37 @@ def NeedWeakref(metatype: type) -> type:
     return Requiring
 
 
+def Caching(finished: dict[str, type]) -> type:
+    class ReturnsFinished(META):
+        def __new__(
+            metacls,
+            name: str,
+            bases: tuple[type, ...],
+            namespace: dict[str, object],
+            **keywords: object,
+        ) -> type:
+            if name not in finished:
+                finished[name] = super().__new__(metacls, name, bases, namespace, **keywords)
+
+            return finished[name]
+
+    return ReturnsFinished
+
+
+def ReturnsFirst(held: list[type]) -> type:
+    class Returning(META):
+        def __new__(
+            metacls,
+            name: str,
+            bases: tuple[type, ...],
+            namespace: dict[str, object],
+            **keywords: object,
+        ) -> type:
+            return held[0] if held else super().__new__(metacls, name, bases, namespace, **keywords)
+
+    return Returning
+
+
 def FrozenOnly(metatype: type) -> type:
     class Only(metatype):
         def __new__(metacls, name, bases, namespace, *, frozen=None):
@@ -54,6 +89,23 @@ METADATA_NAMES = (
     "__struct_annotations__",
     "__struct_metadata__",
 )
+
+
+class ReturnsPublished(META):
+    def __new__(
+        metacls,
+        name: str,
+        bases: tuple[type, ...],
+        namespace: dict[str, object],
+        **keywords: object,
+    ) -> type:
+        return (
+            Published if name == "Built" else super().__new__(metacls, name, bases, namespace, **keywords)
+        )
+
+
+class Published(Struct, metaclass=ReturnsPublished):
+    x: int
 
 
 class Point(Struct):
@@ -765,6 +817,357 @@ class TestAMetaclassSubclass:
         with pytest.raises(TypeError, match="did not plan"):
             META("Built", (Base,), {"__annotations__": {"y": int}})
 
+    @pytest.mark.parametrize(
+        ("operation", "expected"),
+        [
+            pytest.param(lambda: Published(1).x, 1, id="construct"),
+            pytest.param(lambda: copy.copy(Published(1)), Published(1), id="copy"),
+            pytest.param(lambda: copy.deepcopy(Published(1)), Published(1), id="deepcopy"),
+            pytest.param(lambda: salix.replace(Published(1), x=2), Published(2), id="replace"),
+            pytest.param(lambda: pickle.loads(pickle.dumps(Published(1))), Published(1), id="pickle"),
+            pytest.param(lambda: [field.name for field in salix.fields(Published)], ["x"], id="fields"),
+        ],
+    )
+    def test_a_published_class_survives_being_refused(
+        self,
+        operation: collections.abc.Callable[[], object],
+        expected: object,
+    ) -> None:
+        with pytest.raises(TypeError, match="did not plan"):
+            META("Built", (Published,), {"__annotations__": {"y": int}})
+
+        assert operation() == expected
+
+    def test_a_published_class_handed_back_is_returned_untouched(self) -> None:
+        class Base(Struct, metaclass=Caching({})):
+            pass
+
+        class Cached(Base):
+            x: int = 1
+
+        defaults = Cached.__struct_defaults__
+
+        assert META("Cached", (Base,), {"__annotations__": {"x": int}, "x": 2}) is Cached
+        assert Cached.__struct_defaults__ is defaults
+        assert Cached().x == 1
+
+    def test_a_finished_class_with_an_inherited_weakref_slot_is_returned_untouched(self) -> None:
+        class Base(Struct, metaclass=Caching({}), weakref=True):
+            pass
+
+        class Built(Base):
+            pass
+
+        assert META("Built", (Base,), {}) is Built
+
+    def test_a_class_finished_inside_a_hook_is_returned_untouched(self) -> None:
+        finished: dict[str, type] = {}
+        handed_back: list[type] = []
+
+        class Base(Struct, metaclass=Caching(finished)):
+            pass
+
+        class Hooked:
+            __slots__ = ()
+
+            def __init_subclass__(cls) -> None:
+                class Inner(Base):
+                    x: int = 1
+
+                handed_back.append(META("Inner", (Base,), {"__annotations__": {"x": int}, "x": 2}))
+
+        class Outer(Hooked, Base):
+            pass
+
+        assert handed_back == [finished["Inner"]]
+        assert finished["Inner"]().x == 1
+
+    def test_a_class_finished_inside_a_hook_is_untouched_beside_an_unrelated_build(self) -> None:
+        finished: dict[str, type] = {}
+
+        class Distracted(Caching(finished)):
+            def __new__(
+                metacls,
+                name: str,
+                bases: tuple[type, ...],
+                namespace: dict[str, object],
+                **keywords: object,
+            ) -> type:
+                class Unrelated(Struct):
+                    pass
+
+                return super().__new__(metacls, name, bases, namespace, **keywords)
+
+        class Base(Struct, metaclass=Distracted):
+            pass
+
+        class Hooked:
+            __slots__ = ()
+
+            def __init_subclass__(cls) -> None:
+                class Inner(Base):
+                    x: int = 1
+
+                META("Inner", (Base,), {"__annotations__": {"x": int}, "x": 2})
+
+        class Outer(Hooked, Base):
+            pass
+
+        assert finished["Inner"]().x == 1
+
+    def test_a_class_finished_inside_a_hook_survives_being_refused(self) -> None:
+        finished: dict[str, type] = {}
+
+        class Base(Struct, metaclass=Caching(finished)):
+            pass
+
+        class Hooked:
+            __slots__ = ()
+
+            def __init_subclass__(cls) -> None:
+                class Inner(Base):
+                    x: int = 1
+
+                with pytest.raises(TypeError, match="did not plan"):
+                    META("Inner", (Base,), {"__annotations__": {"y": int}})
+
+        class Outer(Hooked, Base):
+            pass
+
+        assert copy.copy(finished["Inner"](3)) == finished["Inner"](3)
+        assert [field.name for field in salix.fields(finished["Inner"])] == ["x"]
+
+    def test_a_class_refused_by_the_build_around_it_stays_failed(self) -> None:
+        delegated: list[type] = []
+
+        class Renaming(META):
+            def __new__(
+                metacls,
+                name: str,
+                bases: tuple[type, ...],
+                namespace: dict[str, object],
+                **keywords: object,
+            ) -> type:
+                delegated.append(
+                    super().__new__(metacls, f"Renamed{name}", bases, namespace, **keywords)
+                )
+
+                return delegated[-1]
+
+        class Base(Struct, metaclass=Renaming):
+            pass
+
+        with pytest.raises(TypeError, match="did not plan"):
+            META("Built", (Base,), {})
+
+        with pytest.raises(TypeError, match="because its class failed to build"):
+            delegated[-1]()
+
+    def test_a_class_statement_outlives_a_refused_call_for_its_own_class(self) -> None:
+        under_construction: list[type] = []
+
+        class Base(Struct, metaclass=ReturnsFirst(under_construction)):
+            pass
+
+        class Hooked:
+            __slots__ = ()
+
+            def __init_subclass__(cls) -> None:
+                under_construction.append(cls)
+
+                with pytest.raises(RuntimeError, match="could not find slot offset for 'y'"):
+                    META("Other", (Base,), {"__annotations__": {"y": int}})
+
+        class Built(Hooked, Base):
+            x: int = 1
+
+        assert Built is under_construction[0]
+
+    @pytest.mark.parametrize("delegated", [False, True])
+    def test_a_class_published_during_its_own_build_keeps_its_own_default(self, delegated: bool) -> None:
+        under_construction: list[type] = []
+
+        class Base(Struct, metaclass=ReturnsFirst(under_construction)):
+            pass
+
+        class Hooked:
+            __slots__ = ()
+
+            def __init_subclass__(cls) -> None:
+                class HelperHooked:
+                    __slots__ = ()
+
+                    def __init_subclass__(helper) -> None:
+                        under_construction.append(cls)
+                        META("Built", (Hooked, Base), {"__annotations__": {"x": int}, "x": 2})
+
+                class Helper(HelperHooked, Struct):
+                    pass
+
+        built = (META if delegated else type(Base))(
+            "Built", (Hooked, Base), {"__annotations__": {"x": int}, "x": 1}
+        )
+
+        assert built is under_construction[0]
+        assert built().x == 1
+
+    def test_a_failed_class_handed_back_for_a_matching_call_stays_failed(self) -> None:
+        leaked: list[type] = []
+
+        class Leaks:
+            __slots__ = ()
+
+            def __init_subclass__(cls) -> None:
+                leaked.append(cls)
+
+        class Base(Struct, metaclass=ReturnsFirst(leaked)):
+            pass
+
+        def refuse(self: object) -> NoReturn:
+            raise LookupError("no instance yet")
+
+        with pytest.raises(LookupError, match="no instance yet"):
+            type(Base)("Leaked", (Leaks, Base), {"__post_init__": refuse})
+
+        assert META("Leaked", (Leaks, Base), {"__post_init__": refuse}) is leaked[0]
+
+        with pytest.raises(TypeError, match="because its class failed to build"):
+            leaked[0]()
+
+    def test_a_finished_class_handed_back_does_not_read_a_base_default_again(self) -> None:
+        reads: list[type] = []
+
+        class Recorded:
+            def __get__(self, instance: object, owner: type) -> int:
+                reads.append(owner)
+                return 5
+
+        class Defaulting:
+            __slots__ = ()
+            x = Recorded()
+
+        class Base(Struct, metaclass=ReturnsFirst(reads)):
+            x: ClassVar[int] = 1
+
+        built = type(Base)("Built", (Defaulting, Base), {"__annotations__": {"x": int}})
+
+        assert META("Built", (Defaulting, Base), {"__annotations__": {"x": int}}) is built
+        assert reads == [built]
+
+    @pytest.mark.skipif(
+        bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+        reason="a free-threaded build copies the caller's namespace",
+    )
+    def test_a_hash_the_delegate_adds_to_the_callers_namespace_is_kept(self) -> None:
+        namespace: dict[str, object] = {"__annotations__": {"y": int}}
+
+        class Adding(META):
+            def __new__(
+                metacls,
+                name: str,
+                bases: tuple[type, ...],
+                transformed: dict[str, object],
+                **keywords: object,
+            ) -> type:
+                built = super().__new__(metacls, name, bases, transformed, **keywords)
+
+                if name == "Built":
+                    namespace["__hash__"] = lambda self: 7
+
+                return built
+
+        class Base(Struct, metaclass=Adding, frozen=False):
+            x: int
+
+        assert hash(META("Built", (Base,), namespace)(1, 2)) == 7
+
+    @pytest.mark.skipif(
+        bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+        reason="a free-threaded build copies the caller's namespace",
+    )
+    def test_a_hash_a_base_default_adds_to_the_callers_namespace_is_kept(self) -> None:
+        namespace: dict[str, object] = {"__annotations__": {"x": int}}
+        delegated: list[type] = []
+
+        class Adding:
+            def __get__(self, instance: object, owner: type) -> int:
+                if delegated:
+                    namespace["__hash__"] = lambda self: 7
+
+                return 5
+
+        class Defaulting:
+            __slots__ = ()
+            x = Adding()
+
+        class Delegating(META):
+            def __new__(
+                metacls,
+                name: str,
+                bases: tuple[type, ...],
+                transformed: dict[str, object],
+                **keywords: object,
+            ) -> type:
+                built = super().__new__(metacls, name, bases, transformed, **keywords)
+
+                if name == "Built":
+                    delegated.append(built)
+
+                return built
+
+        class Base(Struct, metaclass=Delegating, frozen=False):
+            x: ClassVar[int] = 1
+
+        assert hash(META("Built", (Defaulting, Base), namespace)()) == 7
+
+    def test_a_class_whose_build_failed_before_its_fields_is_refused(self) -> None:
+        leaked: list[type] = []
+
+        class Unreadable:
+            def __get__(self, instance: object, owner: type) -> NoReturn:
+                raise LookupError("no default here")
+
+        class Leaks:
+            __slots__ = ()
+            x = Unreadable()
+
+            def __init_subclass__(cls) -> None:
+                leaked.append(cls)
+
+        class Base(Struct, metaclass=ReturnsFirst(leaked)):
+            x: ClassVar[int] = 1
+
+        with pytest.raises(LookupError, match="no default here"):
+            type(Base)("Leaked", (Leaks, Base), {"__annotations__": {"x": int}})
+
+        with pytest.raises(TypeError, match="did not plan"):
+            META("Leaked", (Leaks, Base), {"__annotations__": {"x": int}, "x": 2})
+
+    def test_a_delegate_that_diverts_a_base_setattr_still_builds_a_frozen_class(self) -> None:
+        def diverted(self: object, name: str, value: object) -> None:
+            object.__setattr__(self, name, value)
+
+        class Diverting(META):
+            def __new__(
+                metacls,
+                name: str,
+                bases: tuple[type, ...],
+                namespace: dict[str, object],
+                **keywords: object,
+            ) -> type:
+                if name == "Built":
+                    Base.__setattr__ = diverted
+
+                return super().__new__(metacls, name, bases, namespace, **keywords)
+
+        class Base(Struct, metaclass=Diverting):
+            x: int
+
+        built = META("Built", (Base,), {"__annotations__": {"y": int}})
+
+        with pytest.raises(FrozenInstanceError):
+            built(1, 2).y = 3
+
     def test_a_delegate_that_renames_the_class_is_refused(self):
         """The fields and the base can both match and the class still not be
         the one this call describes, so the name is part of the check.
@@ -1193,10 +1596,9 @@ class TestAMetaclassSubclass:
         with pytest.raises(TypeError, match="did not plan"):
             META("Built", (Base,), {"__annotations__": {"y": int}})
 
-    def test_a_delegate_returning_same_count_defaults_is_corrected_not_accepted(self):
+    def test_a_delegate_returning_same_count_defaults_keeps_the_published_ones(self) -> None:
         """A lying-around class can match the plan's name, fields, and default
-        count while carrying different default values; the settle installs the
-        call's own defaults rather than accepting the class silently.
+        count while carrying different default values.
         """
 
         calls = []
@@ -1219,7 +1621,8 @@ class TestAMetaclassSubclass:
         namespace = {"__annotations__": {"y": int}, "y": 42}
         built = META("Built", (Base,), namespace)
 
-        assert built(1).y == 42
+        assert built is Built
+        assert built(1).y == 99
 
     def test_a_body_qualname_does_not_upset_the_settle(self):
         """The name check reads ht_name; a body-set __qualname__ is legal and
