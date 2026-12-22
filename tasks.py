@@ -294,6 +294,7 @@ free_threaded = Parallel(
 HEADER_GATES = (
     {"BEFORE": "3.13.11", "AFTER": "3.13.12"},
     {"BEFORE": "3.14.3", "AFTER": "3.14.4"},
+    {"BEFORE": "3.15.0", "AFTER": "3.15.1"},
 )
 HEADER_GATE_BUILD = {"PYTHONPATH": "../build/{BEFORE}"}
 HEADER_GATE_SUITE = " python -m pytest -p no:cacheprovider --ignore=test_check_wheel.py ."
@@ -414,7 +415,7 @@ COVERAGE_RUNNERS = {
     "ubuntu-24.04": CoverageRunner("manylinux-x86_64", Sample.EVERY_PIN),
     "ubuntu-24.04-arm": CoverageRunner("manylinux-aarch64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
     "macos-26": CoverageRunner("macos-aarch64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
-    "windows-2025-vs2026": CoverageRunner("windows-x86_64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
+    "windows-2025": CoverageRunner("windows-x86_64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
     "macos-15-intel": CoverageRunner("macos-x86_64", Sample.OLDEST_NEWEST_AND_FREE_THREADED),
     "windows-11-arm": CoverageRunner(
         "windows-aarch64", Sample.OLDEST_NEWEST_AND_FREE_THREADED, "cpython-{}-windows-aarch64"

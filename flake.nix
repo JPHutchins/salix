@@ -122,7 +122,6 @@
                   pkgs.callPackage ./nix/wheel.nix {
                     src = buildSource;
                     inherit baseWheel;
-                    inherit (matrix) release;
                     inherit pythonMinor platformName;
                     python = matrix.pythons.${pythonMinor};
                     platform = matrix.platforms.${platformName};
