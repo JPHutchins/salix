@@ -459,6 +459,10 @@ static bool names_a_field_slot(
 }
 
 struct class_entry class_entry_of(PyTypeObject * const type, PyObject * const name) {
+	if (type->tp_mro == NULL) {
+		return (struct class_entry){.tag = CLASS_ENTRY_FREE};
+	}
+
 	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(type->tp_mro); i += 1) {
 		PyTypeObject * const owner = (PyTypeObject *) PyTuple_GET_ITEM(type->tp_mro, i);
 		PY_OWNED(owner_dict, struct_type_dict(owner));

@@ -233,6 +233,7 @@ PyObject * Struct_get_signature(PyObject * const self, void * const closure) {
 	Py_ssize_t mixin = 0;
 
 	while (
+		mro != NULL &&
 		mixin < PyTuple_GET_SIZE(mro) &&
 		PyTuple_GET_ITEM(mro, mixin) != (PyObject *) &StructMixin_Type
 	) {
