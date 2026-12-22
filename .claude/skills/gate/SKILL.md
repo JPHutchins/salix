@@ -1,12 +1,12 @@
 ---
 name: gate
-description: Keep the workspace green while you edit — the deterministic autofix, and delegating the check-and-fix loop to the tiered camas-fixer ladder so residuals never spend your reasoning. Read after a batch of edits and before declaring work done.
+description: Keep the workspace green while you edit — the deterministic fix, and delegating the check-and-fix loop to the tiered camas-fixer ladder so residuals never spend your reasoning. Read after a batch of edits and before declaring work done.
 ---
 
 The camas gate keeps the workspace green as you edit, in two layers — both driven by what the
 project declares in `Config.agent`.
 
-**Fix (automatic, deterministic, free).** The project's registered autofix (`Config.agent.fix`:
+**Fix (automatic, deterministic, free).** The project's registered fix (`Config.agent.fix`:
 its mutating, behavior-preserving formatters and `--fix` linters) runs at zero model tokens and
 never asks you anything: inside every `camas_gate` call, over the gated paths before the checks
 run, and at every turn end from a `Stop` hook. Nothing rewrites your files between edits, so a
@@ -17,8 +17,8 @@ a no-op.
 (`Config.agent.check`, else the default task) and classifies the residual `green` or
 `needs_reasoning`. After a batch of edits, and before you declare work done, **delegate the
 check-and-fix loop to the camas-fixer ladder** rather than running the checks and chasing
-residuals in your own context. Subagents cannot nest — a haiku subagent cannot spawn a sonnet
-one — so you orchestrate the escalation yourself:
+residuals in your own context. The fixers cannot spawn each other, so you orchestrate the
+escalation yourself:
 
 - For a **lint/format** residual (the diagnostic names formatters or `--fix` linters): spawn
   `camas-lint-fixer-haiku` with the changed paths as its scope. It works the scope for up to 3
@@ -39,10 +39,17 @@ needs your reasoning. A fixer result marked **partial** ran out of turns before 
 is neither green nor a hand-back: resume that fixer (it keeps its context) instead of re-spawning
 it or escalating.
 
-Re-read a file before editing it after a gate or a fixer: the autofix may have rewritten it.
+Re-read a file before editing it after a gate or a fixer: the fix may have rewritten it.
 
-**The Stop-hook nudge.** At every turn end, after the `Stop` autofix has run, a background
-check runs. If your turn ends before you delegated (or a fixer's residual never got picked up)
+**Subagents that edit.** Give each one its own worktree (`isolation: worktree`). Its `camas_*`
+calls then act on that worktree, and when it finishes, camas gates the worktree and hands a red
+result back to it once, before its report reaches you. A subagent sharing your checkout is gated
+on the files it edited, so a check that takes no paths can still show it a residual that is not its
+own. To act on another worktree yourself, pass its path as `root`; give a fixer working there the
+same `root`.
+
+**The Stop-hook nudge.** At every turn end, after the `Stop` fix has run, a background
+check runs, unless a subagent is still working in your checkout. If your turn ends before you delegated (or a fixer's residual never got picked up)
 and the workspace isn't green, it wakes you with a reminder to launch the fixer ladder — so a
 skipped check-and-fix loop doesn't go silently unnoticed. It wakes you at most once per prompt and never
 for a configuration gap (no check node registered), so it cannot loop your turn. Prefer
