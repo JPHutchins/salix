@@ -1,6 +1,7 @@
 import abc
 import copy
 import copyreg
+import itertools
 import pickle
 import re
 import sys
@@ -18,7 +19,7 @@ from platforms import (
 )
 from values import COPIED_WHEN_EMPTY, NON_EMPTY, ClassWhoseMetaclassCannotBeHashed
 
-from salix import Struct, fields, from_mapping, replace, set_field, to_dict
+from salix import Struct, field, fields, from_mapping, replace, set_field, to_dict
 
 
 class Point(Struct):
@@ -86,6 +87,101 @@ def test_unexpected_keyword_argument():
 def test_the_same_field_given_twice():
     with pytest.raises(TypeError, match="multiple values for argument 'x'"):
         Point(1, x=2)
+
+
+class Trio(Struct):
+    a: object
+    b: object
+    c: object = "default"
+
+
+post_init_saw: list[tuple[object, ...]] = []
+
+
+class HookedTrio(Trio):
+    def __post_init__(self) -> None:
+        post_init_saw.append((self.a, self.b, self.c))
+
+
+class RaisedTrio(Struct, Exception):
+    a: object
+    b: object
+    c: object = "default"
+
+
+class HookedRaisedTrio(RaisedTrio):
+    __post_init__ = HookedTrio.__post_init__
+
+
+class KeywordOnlyTrio(Struct):
+    a: object
+    b: object
+    c: object = field(default="default", kw_only=True)
+    __post_init__ = HookedTrio.__post_init__
+
+
+MOST_POSITIONAL = {Trio: 3, HookedTrio: 3, RaisedTrio: 3, HookedRaisedTrio: 3, KeywordOnlyTrio: 2}
+
+
+@pytest.mark.parametrize(
+    ("trio", "positional_count"), [(trio, count) for trio, most in MOST_POSITIONAL.items() for count in range(most + 1)]
+)
+@pytest.mark.parametrize("given", [("a", "b", "c"), ("a", "b")], ids="".join)
+def test_every_order_of_the_keywords_binds_the_same_fields(
+    trio: type, positional_count: int, given: tuple[str, ...]
+) -> None:
+    for names in itertools.permutations(given[positional_count:]):
+        post_init_saw.clear()
+        built = trio(*given[:positional_count], **{name: name for name in names})
+        expected = ("a", "b", "c" if "c" in given else "default")
+
+        assert (built.a, built.b, built.c) == expected
+        assert post_init_saw == ([expected] if hasattr(trio, "__post_init__") else [])
+
+
+@pytest.mark.parametrize(
+    ("positional", "names", "refusal"),
+    [
+        ((1, 2, 3, 4), (), "takes at most {most} positional arguments but 4 were given"),
+        ((1, 2), ("a",), "got multiple values for argument 'a'"),
+        ((1,), ("b", "a", "c"), "got multiple values for argument 'a'"),
+        ((), ("a", "b", "nope"), "got an unexpected keyword argument 'nope'"),
+        ((), ("a", "b", "c", "nope"), "got an unexpected keyword argument 'nope'"),
+        ((1, 2), ("nope",), "got an unexpected keyword argument 'nope'"),
+        ((), ("a", "nope"), "got an unexpected keyword argument 'nope'"),
+        ((), ("a", "nope", "other"), "got an unexpected keyword argument 'nope'"),
+        ((), ("a",), "missing required argument 'b'"),
+        ((), ("a", "c"), "missing required argument 'b'"),
+        ((), ("b", "c"), "missing required argument 'a'"),
+        ((), (), "missing required argument 'a'"),
+    ],
+)
+@pytest.mark.parametrize("trio", MOST_POSITIONAL)
+def test_a_refused_call_names_the_first_fault_and_skips_post_init(
+    trio: type, positional: tuple[object, ...], names: tuple[str, ...], refusal: str
+) -> None:
+    post_init_saw.clear()
+
+    with pytest.raises(TypeError, match=rf"^{trio.__name__}\(\) {refusal.format(most=MOST_POSITIONAL[trio])}$"):
+        trio(*positional, **dict.fromkeys(names))
+
+    assert post_init_saw == []
+
+
+@pytest.mark.parametrize("trio", [trio for trio, most in MOST_POSITIONAL.items() if most == 3])
+@pytest.mark.parametrize(
+    ("name", "refusal"),
+    [("c", "got multiple values for argument 'c'"), ("nope", "got an unexpected keyword argument 'nope'")],
+)
+def test_a_keyword_after_a_value_for_every_field_is_refused_and_skips_post_init(
+    trio: type, name: str, refusal: str
+) -> None:
+    post_init_saw.clear()
+
+    with pytest.raises(TypeError, match=rf"^{trio.__name__}\(\) {refusal}$"):
+        trio(1, 2, 3, **{name: 4})
+
+    assert post_init_saw == []
 
 
 def test_a_keyword_name_built_at_runtime_still_resolves():
