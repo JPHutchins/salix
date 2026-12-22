@@ -68,6 +68,7 @@ OPERATIONS = (
     Operation("create a 1-field subclass of a 300-field class", WIDE, "class Sub(Wide):\n    extra: int = 0", 20),
     Operation("overwrite a free name on a 300-field class", WIDE, "Wide.free = 1", 2000),
     Operation("construct a 3-field struct", POINT, "Point(1, 2, 3)", 5000),
+    Operation("hash a 3-field struct", POINT, "hash(point)", 5000),
     Operation("salix.replace a field", f"import salix\n{POINT}", "salix.replace(point, x=5)", 2000),
     Operation("copy.copy", f"import copy\n{POINT}", "copy.copy(point)", 2000),
     Operation("copy.deepcopy", f"import copy\n{POINT}", "copy.deepcopy(point)", 2000),
