@@ -97,6 +97,37 @@ enum result restore_stripped(
 	return RESULT_OK;
 }
 
+enum result replace_class_entry(
+	StructType * const struct_class,
+	PyObject * const class_dict,
+	char const * const name,
+	PyObject * const value
+) {
+	PY_OWNED(unicode_name, PyUnicode_InternFromString(name));
+
+	if (unicode_name == NULL) {
+		return RESULT_ERROR;
+	}
+
+	PY_OWNED(replaced, dict_value_ref(class_dict, unicode_name));
+
+	if (replaced == NULL && PyErr_Occurred()) {
+		return RESULT_ERROR;
+	}
+
+	if (
+		value != NULL ? PyDict_SetItem(class_dict, unicode_name, value) < 0 :
+		PyDict_DelItem(class_dict, unicode_name) < 0 && !PyErr_ExceptionMatches(PyExc_KeyError)
+	) {
+		return RESULT_ERROR;
+	}
+
+	PyErr_Clear();
+	PyType_Modified(&struct_class->heap_type.ht_type);
+
+	return RESULT_OK;
+}
+
 #ifdef TESTING
 
 #	include "../../testing.h"

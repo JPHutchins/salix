@@ -61,6 +61,13 @@ enum result restore_stripped(
 	char const * const * const * tables
 );
 
+enum result replace_class_entry(
+	StructType * struct_class,
+	PyObject * class_dict,
+	char const * name,
+	PyObject * value
+);
+
 enum result resolve_dunder(
 	PyObject * dict,
 	PyObject * name,
