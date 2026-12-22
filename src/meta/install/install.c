@@ -282,7 +282,13 @@ enum result install_constructor(StructType * const struct_class, PyObject * cons
 		return RESULT_ERROR;
 	}
 
-	bool const cannot_create = definer.tag == NEW_DEFINER_NONE;
+	bool const cannot_create = (
+		definer.tag == NEW_DEFINER_NONE ||
+		(
+			struct_class->heap_type.ht_type.tp_new == NULL &&
+			struct_class->heap_type.ht_type.tp_base->tp_basicsize > PyBaseObject_Type.tp_basicsize
+		)
+	);
 
 	struct_class->struct_cannot_create = cannot_create;
 

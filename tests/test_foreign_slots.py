@@ -6,24 +6,20 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 import pytest
-from platforms import printed_by_a_fresh_interpreter, starts_a_subprocess
+from platforms import (
+    WITHOUT_CORE_DUMPS,
+    printed_by_a_fresh_interpreter,
+    starts_a_subprocess,
+)
 
 from salix import Struct, replace
 
 WEAKREF_LIST_OFFSET = type(
     "Referenced", (Struct,), {"__annotations__": {"x": int}}, weakref=True
 ).__weakrefoffset__
-WITHOUT_CORE_DUMPS = """
+WITH_FOREIGN_SLOTS = f"""{WITHOUT_CORE_DUMPS}
 import copy
-import ctypes
-import sys
 import salix
-if sys.platform != "win32":
-    import resource
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-if sys.platform == "linux":
-    PR_SET_DUMPABLE = 4
-    ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
 class Foreign:
     __slots__ = tuple("abcdefgh")
 """
@@ -116,7 +112,7 @@ def test_a_slot_of_another_class_is_not_a_slot_of_the_instance(
 def test_a_foreign_slot_over_the_weakref_list_leaves_the_copy_without_weakrefs(operation: str) -> None:
     position = (WEAKREF_LIST_OFFSET - object.__basicsize__) // struct.calcsize("P")
 
-    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+    assert printed_by_a_fresh_interpreter(f"""{WITH_FOREIGN_SLOTS}
 import os
 import weakref
 class Referenced(salix.Struct, weakref=True):
@@ -163,7 +159,7 @@ def test_a_foreign_slot_over_exception_state_leaves_the_copy_without_it(
 @starts_a_subprocess
 @every_operation
 def test_a_foreign_slot_over_an_exceptions_suppress_context_is_not_read(operation: str) -> None:
-    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+    assert printed_by_a_fresh_interpreter(f"""{WITH_FOREIGN_SLOTS}
 class Failure(Exception, salix.Struct, frozen=False):
     x: int
     key = vars(Foreign)["g" if sys.version_info >= (3, 11) else "f"]
@@ -176,7 +172,7 @@ print({operation}.x)
 @starts_a_subprocess
 @pytest.mark.parametrize("operation", ["copy.copy", "copy.deepcopy"])
 def test_foreign_slots_do_not_hide_the_storage_of_a_builtin_base(operation: str) -> None:
-    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+    assert printed_by_a_fresh_interpreter(f"""{WITH_FOREIGN_SLOTS}
 Buffer = type(salix.Struct)(
     "Buffer",
     (salix.Struct, bytearray),

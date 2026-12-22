@@ -28,6 +28,17 @@ adds_to_copy_atomic_types_in_place = pytest.mark.skipif(
     not isinstance(COPY_ATOMIC_TYPES, set), reason="copy._atomic_types is a mutable set on 3.14 only"
 )
 
+WITHOUT_CORE_DUMPS = """
+import ctypes
+import sys
+if sys.platform != "win32":
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+if sys.platform == "linux":
+    PR_SET_DUMPABLE = 4
+    ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
+"""
+
 TESTS_DIRECTORY = str(Path(__file__).resolve().parent)
 
 

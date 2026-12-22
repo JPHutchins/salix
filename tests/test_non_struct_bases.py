@@ -3,6 +3,11 @@ import collections
 import dataclasses
 
 import pytest
+from platforms import (
+    WITHOUT_CORE_DUMPS,
+    printed_by_a_fresh_interpreter,
+    starts_a_subprocess,
+)
 
 from salix import Struct
 
@@ -629,3 +634,119 @@ def test_a_foreign_c_new_that_cpython_never_installs_builds():
 def test_a_new_cpython_dispatches_is_refused_under_the_class_s_own_name(dispatched):
     with pytest.raises(TypeError, match=r"Dispatching\.__new__ cannot be used on a struct without an __init__ of its own"):
         type(Struct)("Dispatching", (Struct,), {"__annotations__": {"x": int}, "x": 0, "__new__": dispatched})
+
+
+BUILTINS_THAT_REFUSE_INSTANCES = {
+    "csv_reader": "type(csv.reader([]))",
+    "csv_writer": "type(csv.writer(io.StringIO()))",
+    "hash": "__import__('_hashlib').HASH",
+    "extendable_hash": "__import__('_hashlib').HASHXOF",
+    "ctypes_data": "ctypes.Structure.__base__",
+    "code_lines": "type((lambda: None).__code__.co_lines())",
+    "code_positions": "type((lambda: None).__code__.co_positions())",
+    "pickler_memo": "type(__import__('_pickle').Pickler(io.BytesIO()).memo)",
+    "unpickler_memo": "type(__import__('_pickle').Unpickler(io.BytesIO()).memo)",
+    "legacy_event_handler": (
+        "(sys.setprofile(lambda *_: None), sys.setprofile(None), subclass_of_object('legacy_event_handler'))[-1]"
+    ),
+    "channel_id": "__import__('_interpchannels').ChannelID",
+    "interpreter_buffer": "(__import__('_interpreters'), subclass_of_object('CrossInterpreterBufferView'))[-1]",
+}
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize(
+    "builtin", BUILTINS_THAT_REFUSE_INSTANCES.values(), ids=BUILTINS_THAT_REFUSE_INSTANCES.keys()
+)
+def test_a_struct_over_a_builtin_that_refuses_instances_refuses_them_too(builtin: str) -> None:
+    printed = printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+import copyreg
+import csv
+import io
+import os
+import pickle
+import re
+from collections.abc import Callable
+from dataclasses import InitVar
+from typing import NoReturn
+from salix import Struct, from_mapping
+def subclass_of_object(name: str) -> type:
+    return next(cls for cls in object.__subclasses__() if cls.__name__ == name)
+def leave(*lines: object) -> NoReturn:
+    print(*lines, sep="\\n", flush=True)
+    os._exit(0)
+def refusal(make: Callable[[], object]) -> str | None:
+    try:
+        made.append(make())
+    except (TypeError, pickle.UnpicklingError) as refused:
+        return str(refused)
+made: list[object] = []
+try:
+    Builtin = {builtin}
+except (AttributeError, ImportError, StopIteration):
+    leave("absent")
+python_refusal = refusal(type("S", (Builtin,), {{}}))
+if made:
+    leave("instantiable")
+class S(Struct, Builtin):
+    x: int
+class Reversed(Builtin, Struct):
+    x: int
+class Child(S):
+    y: int
+class ChildWithoutFields(S):
+    pass
+class WithInitVar(Struct, Builtin):
+    x: int
+    y: InitVar[int]
+class WithInit(Struct, Builtin, frozen=False):
+    x: int
+    def __init__(self, x: int) -> None:
+        self.x = x
+class WithNew(Struct, Builtin, frozen=False):
+    x: int
+    def __new__(cls, x: int) -> object:
+        return object.__new__(cls)
+    def __init__(self, x: int) -> None:
+        self.x = x
+class Factory(Struct, Builtin):
+    x: int
+    @classmethod
+    def make(cls) -> object:
+        return object.__new__(cls)
+class Empty(Struct, Builtin, frozen=True):
+    pass
+ways = {{
+    "call": lambda: S(1),
+    "reversed bases": lambda: Reversed(1),
+    "child": lambda: Child(1, 2),
+    "child without fields": lambda: ChildWithoutFields(1),
+    "InitVar": lambda: WithInitVar(1, 2),
+    "own __init__": lambda: WithInit(1),
+    "own __new__": lambda: WithNew(1),
+    "classmethod": Factory.make,
+    "empty": Empty,
+    "Struct.__new__": lambda: Struct.__new__(S),
+    "from_mapping": lambda: from_mapping(S, {{"x": 1}}),
+    "from_mapping with an InitVar": lambda: from_mapping(WithInitVar, {{"x": 1, "y": 2}}),
+    "from_mapping with an own __init__": lambda: from_mapping(WithInit, {{"x": 1}}),
+    "from_mapping with an own __new__": lambda: from_mapping(WithNew, {{"x": 1}}),
+    "copyreg": lambda: copyreg.__newobj__(S),
+    "unpickling": lambda: pickle.loads(b"\\x80\\x02c__main__\\nS\\n)\\x81."),
+}}
+refusals = {{name: refusal(make) for name, make in ways.items()}}
+leave(
+    python_refusal,
+    refusals["call"],
+    *(
+        f"{{name}}: {{message}}"
+        for name, message in refusals.items()
+        if not re.search("^cannot create '|is not safe, use |doesn't have __new__$", str(message))
+    ),
+)
+""").splitlines()
+
+    if printed in (["absent"], ["instantiable"]):
+        pytest.skip(f"this Python has no such type that refuses instances: {printed[0]}")
+
+    assert printed == ["cannot create 'S' instances"] * 2
