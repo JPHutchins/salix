@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: 0.13.0
+          version: 0.13.13
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: wheels
@@ -88,7 +88,7 @@ jobs:
           source-tag: v3.24.5
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: 0.13.0
+          version: 0.13.13
       - run: uv sync --locked --no-install-workspace --only-group ci
       - run: uv run --no-sync camas memcheck
 
@@ -102,7 +102,7 @@ jobs:
           source-tag: v3.24.5
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: 0.13.0
+          version: 0.13.13
       - run: uv sync --locked --no-install-workspace --only-group ci
       - run: uv run --no-sync camas source_build_glibc
 
@@ -116,7 +116,7 @@ jobs:
           source-tag: v3.24.5
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: 0.13.0
+          version: 0.13.13
       - run: uv sync --locked --no-install-workspace --only-group ci
       - run: uv run --no-sync camas pyodide
 

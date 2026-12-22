@@ -1,5 +1,5 @@
 {
-  "release": "20261009",
+  "release": "20261201",
   "platforms": {
     "manylinux-x86_64": {
       "pbsTriple": "x86_64-unknown-linux-gnu",
@@ -63,88 +63,95 @@
   },
   "pythons": {
     "3.14": {
-      "version": "3.14.8",
+      "release": "20261201",
+      "version": "3.14.10",
       "tag": "cp314",
       "abiTag": "cp314",
       "pbsVariant": "",
       "hashes": {
-        "manylinux-x86_64": "sha256-3ckC/SZGD3KHWMZ9gEF8EDHt+XWJ8fFixLo6oVijWZg=",
-        "manylinux-aarch64": "sha256-VPnNE7l63Wu9B3F1ttifl0zFguzhxArOGJMGdYLtrw4=",
-        "macos-x86_64": "sha256-D+DGin+QRYq9E7UKPY9fDLWy8KHzO27xRFdRzy3Is24=",
-        "macos-aarch64": "sha256-k2IXwOaJP1Gvk5R0vuGOz15v5HuYbSwWPxm1fGguSoM=",
-        "windows-x86_64": "sha256-W2+n3eq+I66D17VOUEPrT6HMsQpz+kxrD1Qd6oFg1QU=",
-        "windows-aarch64": "sha256-gu9THZ0jz8DPNtANJ8tGUtrjcKExfAs0t+sZiTtzZuA="
+        "manylinux-x86_64": "sha256-X7Ctj7EHKN5eDtx9cLgWJjy+7WdgzqnQvNmEb9IDlYk=",
+        "manylinux-aarch64": "sha256-xiGpsl7sps1vXQ18W1VcOl1gNXA5hrDhRiXMGB6Do0w=",
+        "macos-x86_64": "sha256-ZE5x+8IvYRGERODvqjog7x1CfE6+NFkWrN7X8C9E2K0=",
+        "macos-aarch64": "sha256-MQbsZAjVueu7dZygmhIG5RkSI9Vxr1feX7NP6MMPpwM=",
+        "windows-x86_64": "sha256-naJTLv8anmYVSHw0LmLfwCOt4B58HVXoetaLKgNFmdM=",
+        "windows-aarch64": "sha256-qnY1WD/ScdtQRYwbpjs0NTtdcoIkp/xVaGAr/NPP/4s="
       }
     },
     "3.14t": {
-      "version": "3.14.8",
+      "release": "20261201",
+      "version": "3.14.10",
       "tag": "cp314",
       "abiTag": "cp314t",
       "pbsVariant": "-freethreaded",
       "hashes": {
-        "manylinux-x86_64": "sha256-+t2OTwgAJc4jqWuqBsdxjYcbddACXySjjwWmU1xTcto=",
-        "manylinux-aarch64": "sha256-jurMHz3wrESivrCtZpNOf3/zHMLuBfOmUBHL7p40mj4=",
-        "macos-x86_64": "sha256-Jgr0QQBlkLN3PSFVljS0+x1EUhdRuGr0aoiTS92nZnQ=",
-        "macos-aarch64": "sha256-Uxo1szW3xfmUhVIcOLDAo8g9XT8NiQReOJLWkNIxlDo=",
-        "windows-x86_64": "sha256-Wau8pTzQ0dNKba+El3rXDoh6LhmLzqhvqA3pILrVR/Y="
+        "manylinux-x86_64": "sha256-tOfWSZvaQl7pT0PSIPBcm2scItqBruUo7Hm7P//1Go4=",
+        "manylinux-aarch64": "sha256-iodbm5ipL4p9aiEooqwsW5KiwpbY4DDmL2tF/CS1hCQ=",
+        "macos-x86_64": "sha256-vBXCMB2YgUid1M08auxiCWP2B0aTrgFUDIJX+nrzM9Y=",
+        "macos-aarch64": "sha256-Xr5g39cIHrfpyY2sIxXQnQjhsEPkv+zOcG8INCPg6QQ=",
+        "windows-x86_64": "sha256-WPPaMKXgPQXZLMHxAslXkQB7PSQ9UozMfuF9TYpS/ec="
       }
     },
     "3.13": {
-      "version": "3.13.16",
+      "release": "20261201",
+      "version": "3.13.18",
       "tag": "cp313",
       "abiTag": "cp313",
       "pbsVariant": "",
       "hashes": {
-        "manylinux-x86_64": "sha256-JIAeoxx9QG1VmhfiImMlxyPVDFaQC5wNp7Yq2q4q/8k=",
-        "manylinux-aarch64": "sha256-UsaZOr1qxofM63h+zug7FmJxvAatgKycrILF0o08ALw=",
-        "macos-x86_64": "sha256-vQhcUelg8A7jO2MOKxOskP6QzcPaJaDwvAcZsSlJIL8=",
-        "macos-aarch64": "sha256-EXhRVdD3DmNBeCGcIJJdjyC+AKPaRoT8T1AZ3RVgLvc=",
-        "windows-x86_64": "sha256-Onrftp4/8CpB7TisY3gIUytDirPIYZr0bKXb7FwfUZA=",
-        "windows-aarch64": "sha256-mXclP4cCzvaJDymQ3eH+eGrncXtZyo0bsfn1UbwYSvc="
+        "manylinux-x86_64": "sha256-a5o8oVvRoUYT2JrTdNe9LgIOelrH3yrQFZ/RDYYFoYI=",
+        "manylinux-aarch64": "sha256-E98hUwzZp7brCNye49iiDd/Gi/SriwbCCdAm1ZqJMpE=",
+        "macos-x86_64": "sha256-2lJz/6ssjqncreWMP5+/nfjMQ8eDi30eZbCgC4wuTgY=",
+        "macos-aarch64": "sha256-JodC2JfEiatWX31tAAed3yfPWWCrrkkB37mr5Rp3RHQ=",
+        "windows-x86_64": "sha256-z1eoiFRwirTbc/vAJcrZS8aQ7fGZMC5kxtytVyNBc4I=",
+        "windows-aarch64": "sha256-vWv3z2tfd2Ezag6kLNfAVP4wWTKgsNmjOV1xwIgXsUU="
       }
     },
     "3.13t": {
-      "version": "3.13.16",
+      "release": "20261201",
+      "version": "3.13.18",
       "tag": "cp313",
       "abiTag": "cp313t",
       "pbsVariant": "-freethreaded",
       "hashes": {
-        "manylinux-x86_64": "sha256-5N/MpYxa1iaTlG0tBH1w3tp4nrExIw1AhSx4H7476pc=",
-        "manylinux-aarch64": "sha256-mZUBpZBB7cdNg7keDFme0+ipxEmg7dA9yjEl8sSjncU=",
-        "macos-x86_64": "sha256-scs3rNwveMiPdVPIPNJHFKE1BTJDc4rjuKwiSiwp0kk=",
-        "macos-aarch64": "sha256-KYlpIKNWdQtVlZZ3HlK7anNfZeuVtmBxH25pLssdPEk=",
-        "windows-x86_64": "sha256-VjYz+wLCgOO2ZJMqjimVLj7vYEM9cC5wMj9GlqZu4lM="
+        "manylinux-x86_64": "sha256-MYmM76IpbJMOKqz4BUonXz7g04SoXZCEeOVIfNIZvhU=",
+        "manylinux-aarch64": "sha256-au31jGMjWl6tepbAnJi9wRe+KlR/2A9d0wKuDiJPwQE=",
+        "macos-x86_64": "sha256-5JWKbJNsB0t3pgP1WG6/5YxHFRjzFK9l2rHpiLIbNAc=",
+        "macos-aarch64": "sha256-mFqIGqof9gLyWE2FgaeiZTV/ymQ1IP4V5ymDNxh2AGE=",
+        "windows-x86_64": "sha256-hPMQhC0MVGc15yWbAJRh3s+KZ5l8MFYb/6rpDjBODIE="
       }
     },
     "3.12": {
-      "version": "3.12.15",
+      "release": "20261201",
+      "version": "3.12.16",
       "tag": "cp312",
       "abiTag": "cp312",
       "pbsVariant": "",
       "hashes": {
-        "manylinux-x86_64": "sha256-/6j4XxtW6ItofwjXQ9gXAVUkuGqTZf2SEkMTK4Dxo20=",
-        "manylinux-aarch64": "sha256-Lhug5/IuAcU0yuv38J54IDIrwNBVJx00NK9nHoQA+W8=",
-        "macos-x86_64": "sha256-+zGH2VM0gTuIlA2w8cpXuEzt/VUnOcOldxw+oOSZiMk=",
-        "macos-aarch64": "sha256-Iz+OFSVbPh0f1H6l3VIw3+2APzcROOiW5U2Yxgrhn28=",
-        "windows-x86_64": "sha256-Ee2fimrGT7G1pV5A4wWmdEo/d6cIY8j4GXpuQ0mrxko=",
-        "windows-aarch64": "sha256-4sHW3mMR2Vt7+vPEZYfLVoLkNBXBn8vvl1lcsLJi9hQ="
+        "manylinux-x86_64": "sha256-nElO+tQiSqb27S4Ag/8mq9KnQ8ZphFH9mXWJdLRTphc=",
+        "manylinux-aarch64": "sha256-dehEjK7hrYTY7TuSPn9IBG2nRrX5RKzJ/wg0tdJ9T2c=",
+        "macos-x86_64": "sha256-Z3h+cC4d7uDltxhmg3GxIq499mkpiJDEelobA4dLFgc=",
+        "macos-aarch64": "sha256-NqOUT6xghJtwpVf3s65rvnH/2HdqkDuDbpUXBn3oP2U=",
+        "windows-x86_64": "sha256-lS+DsW9+gCO6xeHEjbqeTBuaFNYzQetUM8BYaQk6y5c=",
+        "windows-aarch64": "sha256-eFldtSsVg8S+NJFYHsQRaglz4+wiqPIWtmdfusVE/f0="
       }
     },
     "3.11": {
-      "version": "3.11.17",
+      "release": "20261201",
+      "version": "3.11.18",
       "tag": "cp311",
       "abiTag": "cp311",
       "pbsVariant": "",
       "hashes": {
-        "manylinux-x86_64": "sha256-idt2B+utt3pkcJ0Vm4ZVXZlTaOw4WiqzOwBHd5DFQ7A=",
-        "manylinux-aarch64": "sha256-fn4k7uNGfdZmr/N5w0xO8+a8cUKux9W6eDdl332pmaY=",
-        "macos-x86_64": "sha256-rxmwn3nnhLkSrIssZZgFrCbrW4x9x5MVHqTdLjRW8CM=",
-        "macos-aarch64": "sha256-9Y04r0aA+/n4nDKecyt8yhvQb/epOIR5iyfVQb7hOPY=",
-        "windows-x86_64": "sha256-wwRRFUZbtKp9HKa/5s4xG6FX1ybXaLuzUg+tJYCDHD8=",
-        "windows-aarch64": "sha256-+17yPv8PSm/Q1c3hXiXEqbt832Sp+1EUepsBYhhEZlI="
+        "manylinux-x86_64": "sha256-f9QVCilDk94G9BmltPS3at5zym+Ol278M2Pn/logRLI=",
+        "manylinux-aarch64": "sha256-rmzWnpfVL1MypO4/4WPlwhKhYwGD1VOiGfnFXbKY5xM=",
+        "macos-x86_64": "sha256-v9kQaKNoNnAmID+aeLeZIyi8VzzHH5F3xVG8x8eAOTk=",
+        "macos-aarch64": "sha256-g5fl/nWRaBoGNOyvd2Z90O0xiSn/vnyRNVH0mD0WyeI=",
+        "windows-x86_64": "sha256-LRZ1fqBUNhNnmOI13Ye6P5L8hpHXfJiY5nRvJjeUMMM=",
+        "windows-aarch64": "sha256-Ff0OyFPzQz2vy71Jnxc4j966W5cukEWLSK2kqQda5/8="
       }
     },
     "3.10": {
+      "release": "20261009",
       "version": "3.10.22",
       "tag": "cp310",
       "abiTag": "cp310",
@@ -158,30 +165,32 @@
       }
     },
     "3.15": {
-      "version": "3.15.0",
+      "release": "20261201",
+      "version": "3.15.2",
       "tag": "cp315",
       "abiTag": "cp315",
       "pbsVariant": "",
       "hashes": {
-        "manylinux-x86_64": "sha256-Ru3I9vzK3kfcOAAe8tQJTZzt0hoYY9m0SyoCwe52uU0=",
-        "manylinux-aarch64": "sha256-ADReR7f0LRDsYNKLLMrWsfM8QGl/CuV+4V1wiW760LU=",
-        "macos-x86_64": "sha256-diU+VhlpS2boF6CRu9vz24m7Cv9td6mseq4s6WIY7Q0=",
-        "macos-aarch64": "sha256-Rz5iE6HFXaEuYGQiSaYgH+ncqEG0rYxZFJeYhG7YfGI=",
-        "windows-x86_64": "sha256-CUOFRjT6D8T68qN9kAvH4ab4mv16xXayLRfzkULGO1U=",
-        "windows-aarch64": "sha256-M/thYqT8rte3aDYiY4+LIr99cirLRheT+ZHWUiyXh8s="
+        "manylinux-x86_64": "sha256-RbTkFz76j//6V68YFRfk1i/tAxwm5tz/eWKzVqDjTiE=",
+        "manylinux-aarch64": "sha256-7Y995P2DlZ2D1YtSDvHrpmNiIV85G1fcDwblMQU69m0=",
+        "macos-x86_64": "sha256-UJcGRw1eCiU9LhsMP+zKLXhMIXnTm8oyikskeVrW3mY=",
+        "macos-aarch64": "sha256-rJDJ4YIGft4qDR1wCQAqEIY9PDri7Rpr+JM1xbBVRVw=",
+        "windows-x86_64": "sha256-cJDVje92QJYYOHJUwGoCAaKm7ch8bNoeO3Q9JEkpO4s=",
+        "windows-aarch64": "sha256-D56nUhnNZ7XTxeKqlA4qOxL0/DOT7HJFeeIdRlsvXVY="
       }
     },
     "3.15t": {
-      "version": "3.15.0",
+      "release": "20261201",
+      "version": "3.15.2",
       "tag": "cp315",
       "abiTag": "cp315t",
       "pbsVariant": "-freethreaded",
       "hashes": {
-        "manylinux-x86_64": "sha256-S/PA6/Rai7b5kxv0w2RLn4PLdewjP2pL5fqpQ8/pKsk=",
-        "manylinux-aarch64": "sha256-5FZTk2+PY5yB1WO2tyDR7lRoTW/ozJi5b8i1B3ydmSU=",
-        "macos-x86_64": "sha256-x1x8aaiEsHIgKK3hSr+mCXl08rPJfMGf+yJij0d61mE=",
-        "macos-aarch64": "sha256-+qLJcGt67aV5kwyH8YhsSQT4Rx3T9gNCvhKD37tQKB8=",
-        "windows-x86_64": "sha256-u73fBlMH3vH39/MVJcGnNcGwFUF7iT8uL/h2LX1omXM="
+        "manylinux-x86_64": "sha256-6zUz5Wn/yiuUBvZWrl/o+SzwYY2j08O9vrIRqj2rAr8=",
+        "manylinux-aarch64": "sha256-thGfilXM49QIi5lItwLMem9xQ5vi9YD2lvHdRjNUx6o=",
+        "macos-x86_64": "sha256-aw4UrLk5jjjzZpUrY4jxZtQDr28Qa21BmNHbnHHOSNQ=",
+        "macos-aarch64": "sha256-qn1depY7J8S6jyqd2F6BvKLvD3q76QX8lANuwjgKJw8=",
+        "windows-x86_64": "sha256-izF43rVDosWjTUPnLXRWSffyAs/XMX2PpMeHMKLOFiE="
       }
     }
   }

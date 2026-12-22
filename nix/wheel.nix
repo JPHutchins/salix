@@ -7,7 +7,6 @@
   python3Packages,
   src,
   baseWheel,
-  release,
   pythonMinor,
   python,
   platformName,
@@ -24,7 +23,7 @@ let
   distribution = fetchurl {
     url =
       "https://github.com/astral-sh/python-build-standalone/releases/download/"
-      + "${release}/cpython-${python.version}+${release}-"
+      + "${python.release}/cpython-${python.version}+${python.release}-"
       + "${platform.pbsTriple}${python.pbsVariant}-install_only_stripped.tar.gz";
     hash = python.hashes.${platformName};
   };

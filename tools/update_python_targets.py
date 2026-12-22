@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 RELEASES = "https://api.github.com/repos/astral-sh/python-build-standalone/releases"
+FINAL_RELEASES = {"3.10": "20261009"}
 ASSET = re.compile(
     r"^cpython-(?P<version>\d+\.\d+(?:\.\w+)?)\+\d+-(?P<triple>.+?)"
     r"(?P<variant>-freethreaded)?-install_only_stripped\.tar\.gz$"
@@ -93,6 +94,13 @@ PLATFORMS: dict[str, Platform] = {
 }
 
 
+def fetch_release(tag: str) -> dict[str, Any]:
+    try:
+        return fetch(f"{RELEASES}/latest" if tag == "latest" else f"{RELEASES}/tags/{tag}")
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"python-build-standalone release {tag}: {error}") from error
+
+
 def fetch(url: str) -> dict[str, Any]:
     request = urllib.request.Request(url, headers={"User-Agent": "salix-update-targets"})
 
@@ -128,8 +136,11 @@ def platform_entry(platform: Platform) -> dict[str, object]:
     }
 
 
-def python_entry(target: Target, version: str, hashes: dict[str, str]) -> dict[str, object]:
+def python_entry(
+    target: Target, release: str, version: str, hashes: dict[str, str]
+) -> dict[str, object]:
     return {
+        "release": release,
         "version": version,
         "tag": f"cp{nodot_of(target.minor)}",
         "abiTag": f"cp{nodot_of(target.name)}",
@@ -165,7 +176,10 @@ def main() -> None:
     parser.add_argument(
         "--release",
         default=None,
-        help="a python-build-standalone tag, or latest; defaults to the release the output records",
+        help=(
+            "a python-build-standalone tag, or latest; an interpreter dropped before that release "
+            "comes from its final one; defaults to the release the output records"
+        ),
     )
     parser.add_argument("--python-version", type=Path, default=Path(".python-version"))
     parser.add_argument("--output", type=Path, default=Path("nix/python-targets.json"))
@@ -176,22 +190,26 @@ def main() -> None:
     if not wanted:
         raise SystemExit(f"{arguments.python_version} lists no interpreters")
 
-    tag = arguments.release or recorded_release(arguments.output) or "latest"
+    current = fetch_release(arguments.release or recorded_release(arguments.output) or "latest")
+    releases = {
+        minor: (
+            fetch_release(FINAL_RELEASES[minor])
+            if FINAL_RELEASES.get(minor, current["tag_name"]) < current["tag_name"]
+            else current
+        )
+        for minor in wanted
+    }
 
-    try:
-        release = fetch(f"{RELEASES}/latest" if tag == "latest" else f"{RELEASES}/tags/{tag}")
-    except urllib.error.HTTPError as error:
-        raise SystemExit(f"python-build-standalone release {tag}: {error}") from error
-
-    assets = {}
-    for asset in release["assets"]:
-        matched = ASSET.match(asset["name"])
-
-        if matched is not None:
-            assets[(minor_of(matched["version"]), matched["triple"], matched["variant"] or "")] = (
-                matched["version"],
-                asset["digest"].removeprefix("sha256:"),
-            )
+    assets = {
+        (minor, matched["triple"], matched["variant"] or ""): (
+            matched["version"],
+            asset["digest"].removeprefix("sha256:"),
+        )
+        for minor, release in releases.items()
+        for asset in release["assets"]
+        if (matched := ASSET.match(asset["name"])) is not None
+        and minor_of(matched["version"]) == minor
+    }
 
     targets = [
         target
@@ -212,23 +230,24 @@ def main() -> None:
 
     for minor in wanted:
         if not any(target.minor == minor for target in targets):
-            raise SystemExit(f"release {release['tag_name']} has no assets at all for {minor}")
+            raise SystemExit(f"release {releases[minor]['tag_name']} has no assets at all for {minor}")
 
     for target, platforms in available.items():
         for name in PLATFORMS.keys() - platforms.keys():
             reason = (
                 "cannot be cross-compiled"
                 if (target.variant, name) in UNBUILDABLE
-                else f"not published in {release['tag_name']}"
+                else f"not published in {releases[target.minor]['tag_name']}"
             )
             print(f"skipping {target.name}/{name}: {reason}")
 
     targets_document = {
-        "release": release["tag_name"],
+        "release": current["tag_name"],
         "platforms": {name: platform_entry(platform) for name, platform in PLATFORMS.items()},
         "pythons": {
             target.name: python_entry(
                 target,
+                releases[target.minor]["tag_name"],
                 assets[(target.minor, next(iter(platforms.values())).triple, target.variant)][0],
                 {
                     name: to_sri(assets[(target.minor, platform.triple, target.variant)][1])
