@@ -253,13 +253,10 @@ PyObject * Struct_get_signature(PyObject * const self, void * const closure) {
 
 	PY_MOVABLE(own_binding, dict_value_ref(own_dict, binding_name));
 
-	if (own_binding != NULL) {
-		if (own_binding != Py_None) {
-			return py_move(&own_binding);
-		}
-
-		Py_DECREF(own_binding);
+	if (own_binding != NULL && own_binding != Py_None) {
+		return py_move(&own_binding);
 	}
+
 	if (PyErr_Occurred()) {
 		return NULL;
 	}
@@ -361,12 +358,8 @@ PyObject * Struct_get_signature(PyObject * const self, void * const closure) {
 
 		PY_MOVABLE(bound, dict_value_ref(entry_dict, binding_name));
 
-		if (bound != NULL) {
-			if (bound != Py_None) {
-				return py_move(&bound);
-			}
-
-			Py_DECREF(bound);
+		if (bound != NULL && bound != Py_None) {
+			return py_move(&bound);
 		}
 
 		if (PyErr_Occurred()) {

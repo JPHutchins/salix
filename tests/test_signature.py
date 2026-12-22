@@ -1,6 +1,9 @@
+import collections.abc
+import gc
 import importlib.metadata
 import inspect
 import os
+import sys
 from pathlib import Path
 from typing import Generic, TypeVar
 
@@ -326,3 +329,68 @@ def test_a_signature_read_by_a_hook_during_class_creation_is_not_cached():
         y: str = "y"
 
     assert str(inspect.signature(Late)) == "(x: int, y: str = 'y')"
+
+
+@pytest.fixture
+def without_automatic_collection() -> collections.abc.Iterator[None]:
+    gc.collect()
+    gc.disable()
+
+    yield
+
+    gc.enable()
+
+
+def class_after_a_plain_base_without_a_signature() -> type:
+    class Unsigned:
+        __slots__ = ()
+        __signature__ = None
+
+    class Built(Unsigned, Struct):
+        x: int
+
+    return Built
+
+
+def class_holding_no_signature_itself() -> type:
+    class HidesTheSignature(type(Struct)):
+        __signature__ = None
+
+    class Built(Struct, metaclass=HidesTheSignature):
+        x: int
+
+    Built.__signature__ = None
+    del HidesTheSignature.__signature__
+
+    assert vars(Built)["__signature__"] is None
+
+    return Built
+
+
+BUILDERS_OF_CLASSES_THAT_MEET_NONE = (
+    class_after_a_plain_base_without_a_signature,
+    class_holding_no_signature_itself,
+)
+
+
+@pytest.mark.parametrize("build", BUILDERS_OF_CLASSES_THAT_MEET_NONE)
+def test_a_none_that_the_getter_meets_leaves_the_fields_to_answer(
+    build: collections.abc.Callable[[], type],
+) -> None:
+    assert list(inspect.signature(build()).parameters) == ["x"]
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason="None is immortal")
+@pytest.mark.usefixtures("without_automatic_collection")
+@pytest.mark.parametrize("build", BUILDERS_OF_CLASSES_THAT_MEET_NONE)
+def test_reading_a_signature_releases_none_as_often_as_it_takes_it(
+    build: collections.abc.Callable[[], type],
+) -> None:
+    built = build()
+    signature = built.__signature__
+    before = sys.getrefcount(None)
+    read = [built.__signature__ for _ in range(1000)]
+    after = sys.getrefcount(None)
+
+    assert after == before
+    assert all(entry is signature for entry in read)
