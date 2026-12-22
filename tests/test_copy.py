@@ -350,22 +350,72 @@ def test_a_self_reference_in_a_field_still_points_at_the_source():
 
 
 @starts_a_subprocess
-def test_the_salix_module_lives_exactly_as_long_as_a_struct_object_can_reach_it():
-    assert printed_by_a_fresh_interpreter("""
+@pytest.mark.parametrize(
+    ("kept", "instance"),
+    [("Point([1])", "kept"), ("Point", "kept([1])")],
+    ids=["instance", "class"],
+)
+def test_the_salix_module_lives_exactly_as_long_as_a_struct_object_can_reach_it(kept: str, instance: str) -> None:
+    assert printed_by_a_fresh_interpreter(f"""
         import copy, gc, sys, weakref
         import salix
         module = weakref.ref(sys.modules['salix'])
         class Point(salix.Struct):
             x: list
-        instance = Point([1])
+        kept = {kept}
         del Point
         for name in [name for name in sys.modules if name == 'salix' or name.startswith('salix.')]:
             del sys.modules[name]
         del salix
         gc.collect()
-        alive_through_an_instance = module() is not None
+        alive_before_the_copies = module() is not None
+        instance = {instance}
         copies = copy.copy(instance).x is instance.x and copy.deepcopy(instance).x == [1]
-        del instance
+        del instance, kept
         gc.collect()
-        print(alive_through_an_instance, copies, module() is None)
+        print(alive_before_the_copies, copies, module() is None)
     """) == "True True True"
+
+
+@starts_a_subprocess
+def test_a_second_salix_module_copies_pickles_refuses_and_describes_fields_from_its_own_state() -> None:
+    assert printed_by_a_fresh_interpreter("""
+        import copy, gc, sys, weakref
+        import salix
+
+        def used(kind):
+            class Derived(kind):
+                pass
+
+            instance = Derived()
+            instance.__reduce_ex__(2)
+            copy.copy(instance)
+            copy.deepcopy(instance)
+            try:
+                instance.x = [2]
+            except AttributeError as error:
+                return type(error).__name__
+
+        first_module = weakref.ref(sys.modules['salix'])
+
+        class First(salix.Struct):
+            x: list = salix.field(default=[1])
+
+        for name in [name for name in sys.modules if name == 'salix' or name.startswith('salix.')]:
+            del sys.modules[name]
+        del salix
+        gc.collect()
+        print(used(First))
+
+        import salix
+
+        class Second(salix.Struct):
+            x: list = salix.field(default=[1], kw_only=salix.MISSING)
+
+        copy._deepcopy_dispatch = {**copy._deepcopy_dispatch, list: lambda value, memo: 'rebound'}
+        salix.fields(First)
+        print(Second().x, copy.deepcopy(Second([1])).x, salix.fields(Second)[0].default_factory is salix.MISSING)
+        del First
+        gc.collect()
+        print(first_module() is None, used(Second))
+    """).splitlines() == ["FrozenInstanceError", "rebound rebound True", "True FrozenInstanceError"]
