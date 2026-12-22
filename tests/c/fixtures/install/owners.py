@@ -21,6 +21,9 @@ class Raised(Exception, Struct, frozen=True):
 class SystemFailure(OSError, Struct, frozen=True):
     message: str
 
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
 
 class Builder(Protocol):
     def build(self) -> object: ...

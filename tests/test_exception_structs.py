@@ -1,12 +1,16 @@
+import builtins
 import copy
 import inspect
 import pickle
+import shutil
 import sys
+import zipimport
+from collections.abc import Callable
 from typing import NamedTuple
 
 import pytest
 
-from salix import Struct, replace
+from salix import Struct, replace, set_field
 
 
 class MessageError(Exception, Struct, frozen=True):
@@ -47,6 +51,9 @@ def test_multiple_positionals_follow_field_order():
 class FileError(OSError, Struct, frozen=True):
     code: int = 0
 
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
 
 def test_an_exception_family_init_owns_construction():
     """A family init that populates C members (OSError's errno/strerror) is
@@ -69,6 +76,9 @@ def test_an_exception_family_init_owns_construction():
 class SE(SyntaxError, Struct, frozen=True):
     detail: str = ""
 
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
 
 def test_the_syntax_error_family_init_owns_construction():
     error = SE("hello")
@@ -82,6 +92,9 @@ def test_the_syntax_error_family_init_owns_construction():
 class UDE(UnicodeDecodeError, Struct, frozen=True):
     x: int = 0
 
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
 
 def test_the_unicode_decode_error_family_init_owns_construction():
     error = UDE("ascii", b"x", 0, 1, "why")
@@ -92,6 +105,200 @@ def test_the_unicode_decode_error_family_init_owns_construction():
     assert error.end == 1
     assert error.reason == "why"
     assert error.x == 0
+
+
+NATIVE_ARGUMENTS: dict[type[Exception] | type[SystemExit], tuple[object, ...]] = {
+    AttributeError: ("missing",),
+    ImportError: ("missing",),
+    NameError: ("missing",),
+    OSError: (2, "missing"),
+    StopIteration: (404,),
+    SyntaxError: ("invalid",),
+    SystemExit: (404,),
+    UnicodeDecodeError: ("ascii", b"x", 0, 1, "why"),
+    UnicodeEncodeError: ("ascii", "x", 0, 1, "why"),
+    UnicodeTranslateError: ("x", 0, 1, "why"),
+}
+
+BUILT_IN_EXCEPTIONS = tuple(
+    value
+    for value in vars(builtins).values()
+    if isinstance(value, type) and issubclass(value, BaseException)
+)
+
+
+def refusal_naming(exception_name: str) -> str:
+    return (
+        f"a struct with fields cannot extend {exception_name} without an __init__ of its own: "
+        f"{exception_name} takes the constructor's arguments and the fields never receive them; "
+        "define __init__ and set the fields with set_field"
+    )
+
+
+@pytest.mark.parametrize("exception", NATIVE_ARGUMENTS)
+def test_a_field_on_an_exception_that_takes_the_arguments_is_refused(exception: type[BaseException]) -> None:
+    with pytest.raises(TypeError) as exception_first:
+
+        class ExceptionFirst(exception, Struct):
+            status: int
+
+    with pytest.raises(TypeError) as struct_first:
+
+        class StructFirst(Struct, exception):
+            status: int
+
+    with pytest.raises(TypeError) as defaulted:
+
+        class Defaulted(exception, Struct):
+            status: int = 0
+
+    assert [str(refused.value) for refused in (exception_first, struct_first, defaulted)] == [
+        refusal_naming(exception.__name__)
+    ] * 3
+
+
+@pytest.mark.parametrize(
+    ("exception", "named"),
+    [
+        (FileNotFoundError, "FileNotFoundError"),
+        (ModuleNotFoundError, "ModuleNotFoundError"),
+        (shutil.Error, "OSError"),
+        (zipimport.ZipImportError, "ImportError"),
+    ],
+)
+def test_the_refusal_names_the_nearest_built_in_exception(exception: type[BaseException], named: str) -> None:
+    with pytest.raises(TypeError) as refused:
+
+        class Refused(exception, Struct):
+            status: int
+
+    assert str(refused.value) == refusal_naming(named)
+
+
+def test_a_field_added_below_a_struct_without_fields_is_refused() -> None:
+    class Fieldless(OSError, Struct):
+        pass
+
+    with pytest.raises(TypeError) as refused:
+
+        class Refused(Fieldless):
+            status: int
+
+    assert str(refused.value) == refusal_naming("OSError")
+
+
+@pytest.mark.parametrize("exception", BUILT_IN_EXCEPTIONS)
+def test_a_built_in_exception_sets_the_field_or_refuses_the_class(exception: type[BaseException]) -> None:
+    try:
+
+        class Built(exception, Struct):
+            status: int
+
+    except TypeError as refused:
+        assert issubclass(exception, tuple(NATIVE_ARGUMENTS))
+        assert str(refused) == refusal_naming(exception.__name__)
+    else:
+        assert not issubclass(exception, tuple(NATIVE_ARGUMENTS))
+        assert Built(404).status == 404
+
+
+@pytest.mark.parametrize(("exception", "arguments"), NATIVE_ARGUMENTS.items())
+def test_a_struct_without_fields_is_built_as_the_exception_builds_itself(
+    exception: type[BaseException], arguments: tuple[object, ...]
+) -> None:
+    class Fieldless(exception, Struct):
+        pass
+
+    assert str(Fieldless(*arguments)) == str(exception(*arguments))
+    assert Fieldless(*arguments).args == exception(*arguments).args
+
+
+@pytest.mark.parametrize("frozen", [True, False])
+@pytest.mark.parametrize(("exception", "arguments"), NATIVE_ARGUMENTS.items())
+def test_an_init_of_its_own_sets_the_field(
+    exception: type[BaseException], arguments: tuple[object, ...], frozen: bool
+) -> None:
+    class OwnInit(exception, Struct, frozen=frozen):
+        status: int
+
+        def __init__(self, status: int) -> None:
+            super().__init__(*arguments)
+            set_field(self, "status", status)
+
+    assert OwnInit(404).status == 404
+    assert str(OwnInit(404)) == str(exception(*arguments))
+
+
+@pytest.mark.parametrize(("exception", "arguments"), NATIVE_ARGUMENTS.items())
+def test_a_new_of_its_own_sets_the_field(
+    exception: type[BaseException], arguments: tuple[object, ...]
+) -> None:
+    class OwnNew(exception, Struct, frozen=False):
+        status: int
+
+        def __new__(cls, *args: object) -> object:
+            instance = super().__new__(cls, *args)
+            instance.status = 404
+
+            return instance
+
+    assert OwnNew(*arguments).status == 404
+
+
+class StatusSettingInit:
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args)
+        set_field(self, "status", 404)
+
+
+class StatusSettingNew:
+    def __new__(cls, *args: object) -> object:
+        instance = super().__new__(cls, *args)
+        set_field(instance, "status", 404)
+
+        return instance
+
+
+@pytest.mark.parametrize("exception", NATIVE_ARGUMENTS)
+@pytest.mark.parametrize("mixin", [StatusSettingInit, StatusSettingNew])
+def test_an_init_or_new_behind_the_exception_is_refused(mixin: type, exception: type[BaseException]) -> None:
+    with pytest.raises(TypeError) as refused:
+
+        class Refused(exception, mixin, Struct):
+            status: int
+
+    assert str(refused.value) == refusal_naming(exception.__name__)
+
+
+@pytest.mark.parametrize(("exception", "arguments"), NATIVE_ARGUMENTS.items())
+@pytest.mark.parametrize("mixin", [StatusSettingInit, StatusSettingNew])
+def test_an_init_or_new_ahead_of_the_exception_sets_the_field(
+    mixin: type, exception: type[BaseException], arguments: tuple[object, ...]
+) -> None:
+    class Inheriting(mixin, exception, Struct):
+        status: int
+
+    assert Inheriting(*arguments).status == 404
+    assert str(Inheriting(*arguments)) == str(exception(*arguments))
+
+
+@pytest.mark.parametrize("exception", NATIVE_ARGUMENTS)
+def test_restoring_the_object_init_sets_the_field(exception: type[BaseException]) -> None:
+    class Restored(exception, Struct):
+        status: int
+        __init__ = object.__init__
+
+    assert Restored(404).status == 404
+
+
+def test_restoring_the_object_init_leaves_errno_unset() -> None:
+    class Restored(OSError, Struct):
+        status: int
+        detail: str
+        __init__ = object.__init__
+
+    assert Restored(2, "missing").errno is None
+
 
 def test_the_exception_contract_reads_the_c_level_args():
     """str()/repr()/pickle all read the C-level args member without a NULL
@@ -556,6 +763,21 @@ def test_a_family_copy_without_args_carries_its_fields_and_an_empty_payload(copi
     assert (copied.args, copied.errno, copied.code) == ((), None, 7)
 
 
+class FieldlessFileError(OSError, Struct, frozen=False):
+    pass
+
+
+@pytest.mark.parametrize("copier", [copy.copy, copy.deepcopy, replace])
+def test_a_copy_of_a_family_struct_without_fields_is_built_by_the_family_init(
+    copier: Callable[[FieldlessFileError], FieldlessFileError],
+) -> None:
+    error = FieldlessFileError(2, "missing")
+    copied = copier(error)
+
+    assert copied is not error
+    assert (copied.errno, copied.strerror, copied.args) == (2, "missing", (2, "missing"))
+
+
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
 @pytest.mark.parametrize("copier", [copy.copy, copy.deepcopy])
 def test_a_group_copy_without_args_carries_its_fields_and_an_empty_group(copier):
@@ -657,6 +879,9 @@ def test_a_none_new_is_the_cannot_create_refusal():
 
 class MutableFileError(OSError, Struct, frozen=False):
     code: int = 0
+
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
 
 
 def test_copy_arms_keep_family_field_mutations():
@@ -1108,6 +1333,9 @@ class PlainReachingError(OSError):
 class ReachingError(OSError, Struct, frozen=False):
     path: object = None
 
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
 
 class ReachedFromTheCopy(NamedTuple):
     args_reach_the_copy: bool
@@ -1188,6 +1416,9 @@ class HookedPlainError(Exception, Struct, frozen=False):
 
 class HookedFileError(OSError, Struct, frozen=False):
     hook: object = None
+
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
 
 
 def a_hooked_plain_error() -> BaseException:
