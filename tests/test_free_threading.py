@@ -2,6 +2,7 @@ import copy
 import sys
 import sysconfig
 import threading
+import time
 
 import pytest
 
@@ -13,6 +14,7 @@ pytestmark = pytest.mark.skipif(
 
 THREADS = 8
 ITERATIONS = 20_000
+SECONDS_FOR_ONE_WRITE = 10
 
 
 class Point(Struct):
@@ -202,6 +204,41 @@ def test_a_shared_struct_is_safe_to_read_while_another_thread_writes_it():
                 assert isinstance(hashed, int)
 
     run_in_roles((write, read))
+
+
+@pytest.mark.parametrize("width", [2, 40], ids=["narrow", "wide"])
+def test_a_field_is_hashed_with_the_struct_unlocked(width):
+    hashing = threading.Event()
+    written = []
+    seen_while_hashing = []
+
+    class WaitsForAWrite:
+        def __hash__(self) -> int:
+            hashing.set()
+            deadline = time.monotonic() + SECONDS_FOR_ONE_WRITE
+
+            while not written and time.monotonic() < deadline:
+                pass
+
+            seen_while_hashing.extend(written)
+
+            return 0
+
+    instance = type(Struct)(
+        "Shared", (Struct,), {"__annotations__": {f"field_{i}": object for i in range(width)}}
+    )(WaitsForAWrite(), *range(1, width))
+
+    def write():
+        hashing.wait(SECONDS_FOR_ONE_WRITE)
+        set_field(instance, "field_1", 0)
+        written.append("written")
+
+    writer = threading.Thread(target=write)
+    writer.start()
+    hash(instance)
+    writer.join()
+
+    assert seen_while_hashing == ["written"]
 
 
 def test_a_shared_ordered_struct_is_safe_to_compare_while_another_thread_writes_it():

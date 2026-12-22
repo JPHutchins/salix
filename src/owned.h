@@ -1,12 +1,23 @@
 #pragma once
 
 #include <Python.h>
+#include <stdbool.h>
 
 #define PY_OWNED(name, initializer) \
 	__attribute__((cleanup(py_release))) PyObject * const name = (initializer)
 
 #define PY_MOVABLE(name, initializer) \
 	__attribute__((cleanup(py_release))) PyObject * name = (initializer)
+
+#define PY_OWNED_REFERENCES(name, initializer) \
+	__attribute__((cleanup(py_release_references))) struct owned_references const name = (initializer)
+
+enum { REFERENCES_KEPT_ON_THE_STACK = 4 };
+
+struct owned_references {
+	PyObject * * items;
+	Py_ssize_t count;
+};
 
 static inline void py_release(PyObject * const * const reference) {
 	Py_XDECREF(*reference);
@@ -17,6 +28,27 @@ static inline PyObject * py_move(PyObject * * const reference) {
 	*reference = NULL;
 
 	return moved;
+}
+
+static inline bool references_fit_on_the_stack(Py_ssize_t const count) {
+	return count <= REFERENCES_KEPT_ON_THE_STACK;
+}
+
+static inline PyObject * * references_allocate(
+	Py_ssize_t const count,
+	PyObject * on_the_stack[static const REFERENCES_KEPT_ON_THE_STACK]
+) {
+	return references_fit_on_the_stack(count) ? on_the_stack : PyMem_New(PyObject *, count);
+}
+
+static inline void py_release_references(struct owned_references const * const owned) {
+	for (Py_ssize_t i = 0; i < owned->count; i += 1) {
+		Py_XDECREF(owned->items[i]);
+	}
+
+	if (!references_fit_on_the_stack(owned->count)) {
+		PyMem_Free((void *) owned->items);
+	}
 }
 
 static inline PyObject * optional_attribute(PyObject * const object, char const * const name) {

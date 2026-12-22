@@ -32,6 +32,7 @@ int main(void) {
 	fields_tests();
 	forms_tests();
 	handoff_tests();
+	hash_tests();
 	init_owner_tests();
 	meta_tests();
 	mirror_tests();

@@ -51,12 +51,72 @@ static void test_a_scope_releases_nothing_after_a_move(void) {
 	Py_DECREF(value);
 }
 
+static void assert_a_scope_releases_references(Py_ssize_t const count) {
+	PyObject * const value = PyList_New(0);
+	Py_ssize_t const before = Py_REFCNT(value);
+
+	{
+		PyObject * on_the_stack[REFERENCES_KEPT_ON_THE_STACK];
+		PyObject * * const items = references_allocate(count, on_the_stack);
+
+		TEST_ASSERT_NOT_NULL(items);
+
+		for (Py_ssize_t i = 0; i < count; i += 1) {
+			items[i] = Py_NewRef(value);
+		}
+
+		PY_OWNED_REFERENCES(owned, ((struct owned_references){.items = items, .count = count}));
+
+		TEST_ASSERT_EQUAL_INT(before + count, Py_REFCNT(value));
+		TEST_ASSERT_EQUAL_INT(count <= REFERENCES_KEPT_ON_THE_STACK, owned.items == on_the_stack);
+	}
+
+	TEST_ASSERT_EQUAL_INT(before, Py_REFCNT(value));
+
+	Py_DECREF(value);
+}
+
+static void test_a_scope_releases_the_references_it_keeps_on_the_stack(void) {
+	assert_a_scope_releases_references(REFERENCES_KEPT_ON_THE_STACK);
+}
+
+static void test_a_scope_releases_the_references_it_keeps_on_the_heap(void) {
+	assert_a_scope_releases_references(REFERENCES_KEPT_ON_THE_STACK + 1);
+}
+
+static void test_a_scope_releases_the_references_around_a_null(void) {
+	PyObject * const value = PyList_New(0);
+	Py_ssize_t const before = Py_REFCNT(value);
+
+	{
+		PyObject * items[REFERENCES_KEPT_ON_THE_STACK] = {
+			Py_NewRef(value),
+			NULL,
+			Py_NewRef(value),
+		};
+		PY_OWNED_REFERENCES(
+			owned,
+			((struct owned_references){.items = items, .count = REFERENCES_KEPT_ON_THE_STACK})
+		);
+
+		TEST_ASSERT_EQUAL_INT(before + 2, Py_REFCNT(value));
+		TEST_ASSERT_NULL(owned.items[1]);
+	}
+
+	TEST_ASSERT_EQUAL_INT(before, Py_REFCNT(value));
+
+	Py_DECREF(value);
+}
+
 void owned_tests(void) {
 	Unity.TestFile = __FILE__;
 
 	RUN_TEST(test_a_moved_reference_leaves_nothing_behind);
 	RUN_TEST(test_a_scope_releases_what_it_owns);
 	RUN_TEST(test_a_scope_releases_nothing_after_a_move);
+	RUN_TEST(test_a_scope_releases_the_references_it_keeps_on_the_stack);
+	RUN_TEST(test_a_scope_releases_the_references_it_keeps_on_the_heap);
+	RUN_TEST(test_a_scope_releases_the_references_around_a_null);
 }
 
 PyObject * testing_evaluate(char const * const source) {
