@@ -1,7 +1,17 @@
 import sys
 from dataclasses import KW_ONLY, InitVar, dataclass
 
-from salix import Struct, field, fields, flat_tuple, getter, replace, set_field, to_dict
+from salix import (
+    Struct,
+    field,
+    fields,
+    flat_tuple,
+    getter,
+    reachable,
+    replace,
+    set_field,
+    to_dict,
+)
 
 
 class Point(Struct):
@@ -218,6 +228,30 @@ def flat_tuple_refuses_the_getter_of_another_struct() -> None:
 
 def flat_tuple_refuses_items_that_are_not_iterable() -> None:
     flat_tuple(getter(Point, Point.y), Point(1, "two"))  # type: ignore[arg-type]
+
+
+def reachable_refuses_a_function_whose_result_is_not_iterable() -> None:
+    reachable(getter(Point, Point.x), [Point(1, "two")])  # type: ignore[arg-type]
+
+
+def reachable_refuses_a_function_that_finds_another_type() -> None:
+    reachable(getter(Point, Point.y), [Point(1, "two")])  # type: ignore[arg-type]
+
+
+def reachable_refuses_a_function_that_may_return_none(calls: dict[str, tuple[str, ...]]) -> None:
+    reachable(calls.get, ("main",))  # type: ignore[arg-type]
+
+
+def reachable_refuses_roots_of_another_type(calls: dict[str, tuple[str, ...]]) -> None:
+    reachable(calls.__getitem__, (1,))  # type: ignore[arg-type]
+
+
+def reachable_refuses_roots_that_are_not_iterable(calls: dict[str, tuple[str, ...]]) -> None:
+    reachable(calls.__getitem__, 3)  # type: ignore[arg-type]
+
+
+def reachable_takes_no_keywords(calls: dict[str, tuple[str, ...]]) -> None:
+    reachable(successors=calls.__getitem__, roots=())  # type: ignore[call-arg]
 
 
 def replace_refuses_a_value_that_is_not_a_struct() -> None:

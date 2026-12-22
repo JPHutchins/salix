@@ -56,23 +56,12 @@ static char const nodes_source[] = {
 #	embed "../tests/c/fixtures/flat_tuple/nodes.py" suffix(, '\0')
 };
 
-static PyObject * refuse_the_call(
-	PyObject * const callable,
-	PyObject * const * const arguments,
-	size_t const count,
-	PyObject * const keyword_names
-) {
-	PyErr_SetString(PyExc_AssertionError, "the getter was called");
-
-	return NULL;
-}
-
 static void test_flat_tuple_reads_the_field_of_a_getter_without_a_call(void) {
 	PY_OWNED(fixtures, testing_evaluate(nodes_source));
 	PyObject * const children = testing_entry(fixtures, "children");
 	PyObject * const nodes = testing_entry(fixtures, "nodes");
 
-	((GetterObject *) children)->vectorcall = refuse_the_call;
+	((GetterObject *) children)->vectorcall = testing_refuse_the_call;
 
 	TEST_ASSERT_NULL(PyObject_CallOneArg(children, testing_entry(fixtures, "node")));
 	TEST_ASSERT_TRUE(PyErr_ExceptionMatches(PyExc_AssertionError));

@@ -41,6 +41,7 @@ int main(void) {
 	mro_tests();
 	options_tests();
 	owned_tests();
+	reachable_tests();
 	replace_tests();
 	repr_tests();
 	restore_tests();

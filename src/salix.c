@@ -18,6 +18,7 @@
 #include "mixin.h"
 #include "mixin/mixin.h"
 #include "owned.h"
+#include "reachable.h"
 #include "result.h"
 #include "types.h"
 
@@ -88,6 +89,12 @@ static PyMethodDef struct_functions[] = {
 		.ml_meth = (PyCFunction)(void (*)(void)) Struct_flat_tuple,
 		.ml_flags = METH_FASTCALL,
 		.ml_doc = "flat_tuple(pieces, items) -- the pieces of every item, joined into one tuple.",
+	},
+	{
+		.ml_name = "reachable",
+		.ml_meth = (PyCFunction)(void (*)(void)) Struct_reachable,
+		.ml_flags = METH_FASTCALL,
+		.ml_doc = "reachable(successors, roots) -- the roots and everything that successors lead to.",
 	},
 	{.ml_name = NULL},
 };

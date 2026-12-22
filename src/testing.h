@@ -8,6 +8,12 @@
 PyObject * testing_evaluate(char const * source);
 PyObject * testing_entry(PyObject * fixtures, char const * name);
 PyObject * testing_fixture(char const * source, char const * name);
+PyObject * testing_refuse_the_call(
+	PyObject * callable,
+	PyObject * const * arguments,
+	size_t count,
+	PyObject * keyword_names
+);
 PyObject * testing_two_field_instance(void);
 PyObject * testing_frozen_empty_instance(void);
 
@@ -29,6 +35,7 @@ void mixin_tests(void);
 void mro_tests(void);
 void options_tests(void);
 void owned_tests(void);
+void reachable_tests(void);
 void replace_tests(void);
 void repr_tests(void);
 void restore_tests(void);

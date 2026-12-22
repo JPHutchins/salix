@@ -177,6 +177,17 @@ PyObject * testing_fixture(char const * const source, char const * const name) {
 	return Py_NewRef(testing_entry(fixtures, name));
 }
 
+PyObject * testing_refuse_the_call(
+	PyObject * const callable,
+	PyObject * const * const arguments,
+	size_t const count,
+	PyObject * const keyword_names
+) {
+	PyErr_SetString(PyExc_AssertionError, "the getter was called");
+
+	return NULL;
+}
+
 static char const instances_source[] = {
 #	embed "../tests/c/fixtures/testing/instances.py" suffix(, '\0')
 };

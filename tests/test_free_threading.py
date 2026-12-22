@@ -6,7 +6,16 @@ import time
 
 import pytest
 
-from salix import Struct, fields, flat_tuple, getter, replace, set_field, to_dict
+from salix import (
+    Struct,
+    fields,
+    flat_tuple,
+    getter,
+    reachable,
+    replace,
+    set_field,
+    to_dict,
+)
 
 pytestmark = pytest.mark.skipif(
     not sysconfig.get_config_var("Py_GIL_DISABLED"), reason="not a free-threaded build"
@@ -580,6 +589,46 @@ def test_flat_tuple_is_safe_while_another_thread_changes_a_piece():
     def read():
         for _ in range(ITERATIONS):
             assert all(type(value) is list for value in flat_tuple(lambda _: piece, range(3)))
+
+    run_in_roles((write, read))
+
+
+def test_reachable_is_safe_while_another_thread_writes_the_fields():
+    class Shared(Struct, frozen=False, eq=False):
+        successors: object = ()
+
+    first, second, third = shared = (Shared(), Shared(), Shared())
+    read_successors = getter(Shared, Shared.successors)
+
+    def write():
+        for _ in range(ITERATIONS):
+            first.successors = (Shared(), second)
+            second.successors = [Shared(), third]
+
+    def read():
+        for _ in range(ITERATIONS):
+            reached = reachable(read_successors, (first,))
+
+            assert first in reached
+            assert all(type(item) is Shared for item in reached)
+
+    run_in_roles((write, read))
+
+    assert reachable(read_successors, (first,)).issuperset(shared)
+
+
+def test_reachable_is_safe_while_another_thread_changes_the_roots_and_the_successors():
+    found = []
+
+    def write():
+        for i in range(ITERATIONS):
+            found.append((i,))
+            found.append((i,))
+            found.clear()
+
+    def read():
+        for _ in range(ITERATIONS):
+            assert all(type(item) is tuple for item in reachable(lambda _: found, found))
 
     run_in_roles((write, read))
 
