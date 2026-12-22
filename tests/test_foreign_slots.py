@@ -6,28 +6,67 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 import pytest
-from platforms import printed_by_a_fresh_interpreter, starts_a_subprocess
+from platforms import (
+    WITHOUT_CORE_DUMPS,
+    printed_by_a_fresh_interpreter,
+    starts_a_subprocess,
+)
 
 from salix import Struct, replace
 
 WEAKREF_LIST_OFFSET = type(
     "Referenced", (Struct,), {"__annotations__": {"x": int}}, weakref=True
 ).__weakrefoffset__
-WITHOUT_CORE_DUMPS = """
+WITH_FOREIGN_SLOTS = f"""{WITHOUT_CORE_DUMPS}
 import copy
-import ctypes
-import sys
 import salix
-if sys.platform != "win32":
-    import resource
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-if sys.platform == "linux":
-    PR_SET_DUMPABLE = 4
-    ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
 class Foreign:
     __slots__ = tuple("abcdefgh")
 """
 
+WITH_COMPILED_TYPES = f"""{WITHOUT_CORE_DUMPS}
+import salix
+class Member(ctypes.Structure):
+    _fields_ = [
+        ("name", ctypes.c_char_p),
+        ("type", ctypes.c_int),
+        ("offset", ctypes.c_ssize_t),
+        ("flags", ctypes.c_int),
+        ("doc", ctypes.c_char_p),
+    ]
+class Slot(ctypes.Structure):
+    _fields_ = [("slot", ctypes.c_int), ("pointer", ctypes.c_void_p)]
+class Specification(ctypes.Structure):
+    _fields_ = [
+        ("name", ctypes.c_char_p),
+        ("basicsize", ctypes.c_int),
+        ("itemsize", ctypes.c_int),
+        ("flags", ctypes.c_uint),
+        ("slots", ctypes.POINTER(Slot)),
+    ]
+T_OBJECT_EX, T_PYSSIZET, READONLY, PY_TP_MEMBERS, PY_TPFLAGS_BASETYPE = 16, 19, 1, 72, 1 << 10
+type_from_specification = ctypes.pythonapi.PyType_FromSpecWithBases
+type_from_specification.argtypes = [ctypes.POINTER(Specification), ctypes.py_object]
+type_from_specification.restype = ctypes.py_object
+kept_alive = []
+def member(name: str, position: int) -> Member:
+    offset = object.__basicsize__ + position * ctypes.sizeof(ctypes.c_void_p)
+    return (
+        Member(name.encode(), T_PYSSIZET, offset, READONLY) if name.endswith("offset__") else
+        Member(name.encode(), T_OBJECT_EX, offset)
+    )
+def compiled_type(base: type, words: int, **positions: int) -> type:
+    members = (Member * (len(positions) + 1))(*map(member, positions, positions.values()))
+    slots = (Slot * 2)(Slot(PY_TP_MEMBERS, ctypes.cast(members, ctypes.c_void_p)))
+    kept_alive.extend((members, slots, Specification(
+        b"compiled.Compiled",
+        object.__basicsize__ + words * ctypes.sizeof(ctypes.c_void_p),
+        0,
+        PY_TPFLAGS_BASETYPE,
+        slots,
+    )))
+    return type_from_specification(kept_alive[-1], (base,))
+"""
 
 class Foreign:
     __slots__ = tuple("abcdefgh")
@@ -47,7 +86,7 @@ class Common:
 
 
 class Sibling(Common):
-    __slots__ = ("p",)
+    __slots__ = tuple("pqrstuvw")
 
 
 class Shared:
@@ -83,7 +122,7 @@ every_operation = pytest.mark.parametrize(
     [
         pytest.param(Case({"key": Node.name}), id="another_struct"),
         pytest.param(Case({"key": Foreign.h}), id="plain_class"),
-        pytest.param(Case({"key": Sibling.p}, (Common,)), id="sibling_of_a_base"),
+        pytest.param(Case({"key": Sibling.w}, (Common,)), id="sibling_of_a_base"),
         pytest.param(Case({"key": range.step}), id="range"),
         pytest.param(Case({"key": slice.start}), id="slice"),
         pytest.param(Case({"key": Planted()}), id="set_name"),
@@ -116,7 +155,7 @@ def test_a_slot_of_another_class_is_not_a_slot_of_the_instance(
 def test_a_foreign_slot_over_the_weakref_list_leaves_the_copy_without_weakrefs(operation: str) -> None:
     position = (WEAKREF_LIST_OFFSET - object.__basicsize__) // struct.calcsize("P")
 
-    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+    assert printed_by_a_fresh_interpreter(f"""{WITH_FOREIGN_SLOTS}
 import os
 import weakref
 class Referenced(salix.Struct, weakref=True):
@@ -132,6 +171,60 @@ print(reference() is original)
 del original
 print(reference() is None)
 """).split() == ["True", "True"]
+
+
+@starts_a_subprocess
+@every_operation
+@pytest.mark.parametrize("bases", ["Compiled, salix.Struct", "salix.Struct, Compiled"])
+@pytest.mark.parametrize(
+    "compiled",
+    [
+        """compiled_type(
+            object, 2, __dictoffset__=0, __weaklistoffset__=1, __dict__=0, __weakref__=1
+        )""",
+        """compiled_type(
+            compiled_type(object, 2, __dictoffset__=0, __weaklistoffset__=1, __dict__=0, __weakref__=1),
+            4, __dictoffset__=2, __weaklistoffset__=3, __dict__=2, __weakref__=3
+        )""",
+        """compiled_type(
+            compiled_type(object, 2, __dict__=0, __weakref__=1), 2, __dictoffset__=0, __weaklistoffset__=1
+        )""",
+    ],
+    ids=["one_class", "each_class_its_own", "offset_set_by_the_derived_class"],
+)
+def test_a_base_that_lists_its_weakref_list_as_a_slot_leaves_the_copy_without_weakrefs(
+    compiled: str, bases: str, operation: str
+) -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITH_COMPILED_TYPES}
+import copy
+import os
+import weakref
+Compiled = {compiled}
+class Holder({bases}, frozen=False):
+    x: int
+original = Holder(1)
+original.free = [2]
+reference = weakref.ref(original)
+copied = {operation}
+print(copied.x, copied.free, weakref.getweakrefcount(copied), flush=True)
+if weakref.ref(copied)() is not copied:
+    os._exit(1)
+copied.added = 3
+print(hasattr(original, "added"))
+del copied
+print(reference() is original)
+del original
+print(reference() is None)
+""").splitlines() == ["1 [2] 0", "False", "True", "True"]
+
+
+@starts_a_subprocess
+def test_a_frozen_struct_without_fields_over_a_base_that_lists_its_dict_as_a_slot_is_no_singleton() -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITH_COMPILED_TYPES}
+class Empty(compiled_type(object, 1, __dictoffset__=0, __dict__=0), salix.Struct, frozen=True):
+    pass
+print(Empty() is Empty())
+""") == "False"
 
 
 @copies_a_struct
@@ -163,7 +256,7 @@ def test_a_foreign_slot_over_exception_state_leaves_the_copy_without_it(
 @starts_a_subprocess
 @every_operation
 def test_a_foreign_slot_over_an_exceptions_suppress_context_is_not_read(operation: str) -> None:
-    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+    assert printed_by_a_fresh_interpreter(f"""{WITH_FOREIGN_SLOTS}
 class Failure(Exception, salix.Struct, frozen=False):
     x: int
     key = vars(Foreign)["g" if sys.version_info >= (3, 11) else "f"]
@@ -176,7 +269,7 @@ print({operation}.x)
 @starts_a_subprocess
 @pytest.mark.parametrize("operation", ["copy.copy", "copy.deepcopy"])
 def test_foreign_slots_do_not_hide_the_storage_of_a_builtin_base(operation: str) -> None:
-    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+    assert printed_by_a_fresh_interpreter(f"""{WITH_FOREIGN_SLOTS}
 Buffer = type(salix.Struct)(
     "Buffer",
     (salix.Struct, bytearray),
