@@ -24,6 +24,7 @@ struct buffer {
 		.capacity = BUFFER_INLINE_CAPACITY, \
 	}
 
+static inline PyObject * buffer_take_last(struct buffer * buffer);
 static inline enum result buffer_append_tuple(struct buffer * buffer, PyObject * tuple);
 static inline bool buffer_append_next(struct buffer * buffer, PyObject * iterator);
 static inline enum result buffer_append(struct buffer * buffer, PyObject * object);
@@ -61,11 +62,16 @@ static inline PyObject * buffer_into_tuple(struct buffer * const buffer) {
 
 static inline void buffer_release(struct buffer * const buffer) {
 	while (buffer->size > 0) {
-		buffer->size -= 1;
-		Py_DECREF(buffer_references(buffer)[buffer->size].object);
+		Py_DECREF(buffer_take_last(buffer));
 	}
 
 	PyMem_Free(buffer->heap);
+}
+
+static inline PyObject * buffer_take_last(struct buffer * const buffer) {
+	buffer->size -= 1;
+
+	return buffer_references(buffer)[buffer->size].object;
 }
 
 static inline enum result buffer_append_tuple(

@@ -59,6 +59,7 @@ BUILD: Final = BuildConfig(
         "src/mixin/pickle/reduce.c",
         "src/mixin/pickle/setstate.c",
         "src/options.c",
+        "src/reachable.c",
         "src/repr.c",
     ),
     test_sources=(
