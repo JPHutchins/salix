@@ -86,7 +86,7 @@ class Common:
 
 
 class Sibling(Common):
-    __slots__ = ("p",)
+    __slots__ = tuple("pqrstuvw")
 
 
 class Shared:
@@ -122,7 +122,7 @@ every_operation = pytest.mark.parametrize(
     [
         pytest.param(Case({"key": Node.name}), id="another_struct"),
         pytest.param(Case({"key": Foreign.h}), id="plain_class"),
-        pytest.param(Case({"key": Sibling.p}, (Common,)), id="sibling_of_a_base"),
+        pytest.param(Case({"key": Sibling.w}, (Common,)), id="sibling_of_a_base"),
         pytest.param(Case({"key": range.step}), id="range"),
         pytest.param(Case({"key": slice.start}), id="slice"),
         pytest.param(Case({"key": Planted()}), id="set_name"),
