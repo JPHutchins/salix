@@ -2,7 +2,6 @@
 set -euo pipefail
 
 PYTHON_VERSION=3.13
-SALIX_VERSION=0.1.0a2
 
 usage() {
     echo "usage: $0 --salix-wheel <wheel-or-dir> [--workdir <dir>] [--keep-venv]" >&2
@@ -25,6 +24,7 @@ done
 [[ -e "$SALIX_WHEEL" ]] || { echo "salix wheel not found: $SALIX_WHEEL" >&2; exit 1; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+SALIX_VERSION="$(uv version --short --frozen --directory "$HERE/../..")"
 CHECKOUT="$HERE/vendor/cyclopts-salix"
 [[ -e "$CHECKOUT/.git" ]] || { echo "submodule not initialized: $CHECKOUT" >&2; exit 1; }
 

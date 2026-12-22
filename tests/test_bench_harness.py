@@ -83,3 +83,15 @@ def test_the_gate_passes_a_fork_whose_only_import_is_a_third_partys(tmp_path):
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "IMPORTED BY THIRD PARTY thirdparty: dataclasses" in completed.stdout
     assert "GATE PASS" in completed.stdout
+
+
+@pytest.mark.parametrize("library", ["cyclopts", "hydra", "omegaconf", "transformers", "tyro"])
+def test_a_fork_suite_takes_the_salix_version_from_pyproject(library: str) -> None:
+    assert [
+        line
+        for line in (SOURCE_TIERS / f"run_{library}_salix.sh").read_text().splitlines()
+        if "SALIX_VERSION=" in line or "salix==" in line
+    ] == [
+        'SALIX_VERSION="$(uv version --short --frozen --directory "$HERE/../..")"',
+        'uv pip install --python "$VENV" --no-index --find-links "$WHEEL_LINKS" --reinstall "salix==$SALIX_VERSION"',
+    ]
