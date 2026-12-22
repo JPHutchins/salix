@@ -4,9 +4,10 @@ import inspect
 from collections.abc import Callable
 from typing import Any, NamedTuple, NoReturn, cast
 
+import salix
 from salix import Struct
 
-from .state import _INIT_UNSET, _PLACEHOLDER, _merged_field_flags
+from .state import _INIT_UNSET, _PLACEHOLDER, _is_classvar, _merged_field_flags
 
 
 def _make_eq() -> Callable[[Struct, object], bool]:
@@ -75,12 +76,48 @@ def _make_hash() -> Callable[[Struct], int]:
     return __hash__
 
 
+def _declared_keyword_only(
+    annotations: dict[str, Any], choices: dict[str, Any], kw_only: bool
+) -> dict[str, bool]:
+    fields = {name: entry for name, entry in annotations.items() if not _is_classvar(entry)}
+    return {
+        name: parameter.kind is parameter.KEYWORD_ONLY
+        for name, parameter in inspect.signature(
+            cast(Any, type(Struct))(
+                "Declared",
+                (Struct,),
+                {
+                    "__annotations__": fields,
+                    **_specifiers(
+                        {**dict.fromkeys(fields, dataclasses.MISSING), **choices}, {}, dict.fromkeys(fields)
+                    ),
+                },
+                kw_only=kw_only,
+            )
+        ).parameters.items()
+    }
+
+
+def _specifiers(
+    choices: dict[str, Any], namespace: dict[str, Any], fallbacks: dict[str, Any]
+) -> dict[str, Any]:
+    defaults = {name: namespace.get(name, fallbacks.get(name, salix.MISSING)) for name in choices}
+    return {
+        name: defaults[name]
+        if choice is dataclasses.MISSING and defaults[name] is not salix.MISSING
+        else salix.field(
+            default=defaults[name],
+            kw_only=cast(bool, salix.MISSING if choice is dataclasses.MISSING else choice),
+        )
+        for name, choice in choices.items()
+    }
+
+
 class _Translated(NamedTuple):
     default: Any
     init: bool
     factory: Callable[[], Any] | None
     metadata: dict[str, Any]
-    kw_only: bool
     compare: bool
     repr: bool
     hash: bool | None
@@ -117,18 +154,17 @@ def _translate_field(
     name: str,
     value: dataclasses.Field[Any],
 ) -> _Translated:
-    kw_only = value.kw_only is True
     flags = (value.compare, value.repr, value.hash)
     metadata = dict(value.metadata)
     if value.default is not dataclasses.MISSING:
         if _needs_factory_default(value.default):
             if _stock_mutable_raises(value.default):
                 _mutable_default_or_raise(name, value.default)
-            return _Translated(_PLACEHOLDER, value.init, _deepcopy_factory(value.default), metadata, kw_only, *flags)
-        return _Translated(value.default, value.init, None, metadata, kw_only, *flags)
+            return _Translated(_PLACEHOLDER, value.init, _deepcopy_factory(value.default), metadata, *flags)
+        return _Translated(value.default, value.init, None, metadata, *flags)
     if value.default_factory is not dataclasses.MISSING:
-        return _Translated(_PLACEHOLDER, value.init, value.default_factory, metadata, kw_only, *flags)
-    return _Translated(dataclasses.MISSING, value.init, None, metadata, kw_only, *flags)
+        return _Translated(_PLACEHOLDER, value.init, value.default_factory, metadata, *flags)
+    return _Translated(dataclasses.MISSING, value.init, None, metadata, *flags)
 
 
 def _params_equal(a: Any, b: Any) -> bool:
@@ -229,7 +265,7 @@ def _exec_name(base: str, taken: set[str]) -> str:
     return candidate
 
 
-def _make_init(params: list[tuple[str, Any, bool, bool]]) -> Callable[[Struct], None]:
+def _make_init(params: list[tuple[str, Any, bool, bool]], has_post_init: bool) -> Callable[[Struct], None]:
     from salix import set_field
 
     taken = {name for name, _, _, _ in params}
@@ -239,9 +275,6 @@ def _make_init(params: list[tuple[str, Any, bool, bool]]) -> Callable[[Struct], 
         "unset": "_shim_unset",
         "defaults": "_shim_defaults",
         "fresh": "_shim_fresh",
-        "post": "_shim_post",
-        "type": "_shim_type",
-        "getattr": "_shim_getattr",
     }
     roles = {role: _exec_name(base, taken) for role, base in role_bases.items()}
     ordered = sorted(params, key=lambda item: item[2])
@@ -268,19 +301,13 @@ def _make_init(params: list[tuple[str, Any, bool, bool]]) -> Callable[[Struct], 
         body.append("    else:")
         body.append(f"        {roles['set_field']}({receiver}, {name!r}, {roles['fresh']}({roles['defaults']}[{name!r}]))")
     initvar_names = [name for name, _, _, is_initvar in params if is_initvar]
-    initvar_args = "" if not initvar_names else ", " + ", ".join(initvar_names)
-    body.append(f'    {roles["post"]} = {roles["getattr"]}({roles["type"]}({receiver}), "__post_init__", None)')
-    body.append(f"    if {roles['post']} is not None:")
-    body.append(f"        {roles['post']}({receiver}{initvar_args})")
+    initvar_args = ", ".join(initvar_names)
+    body.append(f"    {receiver}.__post_init__({initvar_args})" if has_post_init else "    pass")
     namespace: dict[str, Any] = {
         roles["set_field"]: set_field,
         roles["unset"]: _INIT_UNSET,
         roles["defaults"]: {name: default for name, default, _, _ in params if default is not dataclasses.MISSING},
         roles["fresh"]: _fresh_default,
-        roles["type"]: type,
-        roles["getattr"]: getattr,
     }
     exec(compile("\n".join(body), "<shim __init__>", "exec"), namespace)
-    synthesized = cast(Callable[[Struct], None], namespace["__init__"])
-    synthesized._shim_synthesized = True  # type: ignore[attr-defined]
-    return synthesized
+    return cast(Callable[[Struct], None], namespace["__init__"])

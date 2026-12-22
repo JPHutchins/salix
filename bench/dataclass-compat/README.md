@@ -7,9 +7,9 @@ not, since their forks replace dataclasses in source. `known_gaps.md`
 lists where the shim and salix differ from stock.
 
 `install()` has to run before the code under test imports
-`dataclasses`. A class with a static-type base, such as `dict`, stays a
-stock dataclass. `exclude_prefixes` keeps a package's own dataclasses
-stock.
+`dataclasses`. A class with a static-type base, such as `dict`, or an
+exception base that is not a struct stays a stock dataclass.
+`exclude_prefixes` keeps a package's own dataclasses stock.
 
 ## CPython conformance
 
@@ -23,12 +23,12 @@ re-records the file with `--record`, which prints the per-test delta
 before writing. Skips are left out of the file, because a skip measures
 the interpreter rather than salix.
 
-Measured 2026-10-09, CPython v3.14.6:
+Measured 2026-12-22, CPython v3.14.6:
 
 | | pass | skip | fail | error |
 |---|---|---|---|---|
 | stock `dataclasses` | 275 | 1 | 0 | 0 |
-| through the shim | 164 | 1 | 56 | 55 |
+| through the shim | 166 | 1 | 56 | 53 |
 
 The skipped test needs `_testcapi`.
 
