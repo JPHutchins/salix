@@ -344,26 +344,19 @@ enum result settle_planned(
 			break;
 	}
 
-	if (bindings.match_args_wanted) {
-		if (PyDict_SetItemString(class_dict, "__match_args__", plan->positional_names) < 0) {
-			return RESULT_ERROR;
-		}
-	} else {
-		PyObject * const body_match_args = dict_get_string(original_namespace, "__match_args__");
+	PY_OWNED(
+		match_args,
+		Py_XNewRef(
+			bindings.match_args_wanted ? plan->positional_names :
+			dict_get_string(original_namespace, "__match_args__")
+		)
+	);
 
-		if (body_match_args != NULL) {
-			if (PyDict_SetItemString(class_dict, "__match_args__", body_match_args) < 0) {
-				return RESULT_ERROR;
-			}
-		} else if (PyErr_Occurred()) {
-			return RESULT_ERROR;
-		} else if (PyDict_DelItemString(class_dict, "__match_args__") < 0) {
-			if (PyErr_ExceptionMatches(PyExc_KeyError)) {
-				PyErr_Clear();
-			} else {
-				return RESULT_ERROR;
-			}
-		}
+	if (
+		(match_args == NULL && PyErr_Occurred()) ||
+		replace_class_entry(struct_class, class_dict, "__match_args__", match_args) != RESULT_OK
+	) {
+		return RESULT_ERROR;
 	}
 
 	STRUCT_BEGIN_CRITICAL_SECTION(struct_class);

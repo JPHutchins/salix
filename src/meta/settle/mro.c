@@ -322,7 +322,10 @@ enum result settle_mro_bindings(
 	if (body_eq_answers && bindings.hash == HASH_BIND) {
 		PY_OWNED(class_dict, struct_type_dict(type));
 
-		if (class_dict == NULL || PyDict_SetItemString(class_dict, "__hash__", Py_None) < 0) {
+		if (
+			class_dict == NULL ||
+			replace_class_entry(struct_class, class_dict, rebind_hash[0], Py_None) != RESULT_OK
+		) {
 			return RESULT_ERROR;
 		}
 

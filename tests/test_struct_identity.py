@@ -1800,3 +1800,171 @@ def test_a_hostile_key_injected_during_the_reentered_handoff_propagates():
 
     with pytest.raises(ValueError, match="nope"):
         META("Built", (Base,), {"__annotations__": {"y": int}}, order=True)
+
+
+def entry_in_the_mro(cls: type, name: str) -> object:
+    return next(vars(entry)[name] for entry in cls.__mro__ if name in vars(entry))
+
+
+def CachesInItsHook(name: str, held: list[object]) -> type:
+    class Hooked:
+        __slots__ = ()
+
+        def __init_subclass__(cls) -> None:
+            held.extend(getattr(cls, name) for _ in range(2))
+
+    return Hooked
+
+
+class TestAReadBeforeTheClassIsSettled:
+    @pytest.mark.parametrize(
+        ("body", "options", "expected"),
+        [
+            pytest.param({}, {}, ("x",), id="the fields"),
+            pytest.param({"__match_args__": ("own",)}, {"match_args": False}, ("own",), id="the body's own"),
+            pytest.param({}, {"match_args": False}, (), id="none"),
+        ],
+    )
+    def test_match_args_are_the_settled_ones(
+        self,
+        body: dict[str, object],
+        options: dict[str, bool],
+        expected: tuple[str, ...],
+    ) -> None:
+        held: list[object] = []
+
+        class Base(Struct, metaclass=Plain):
+            pass
+
+        built = META(
+            "Built",
+            (CachesInItsHook("__match_args__", held), Base),
+            {"__annotations__": {"x": int}, "__hash__": lambda self: 0, **body},
+            **options,
+        )
+
+        assert len(held) == 2
+        assert built.__match_args__ == expected
+        assert built.__match_args__ is entry_in_the_mro(built, "__match_args__")
+
+    @pytest.mark.parametrize(("inherited", "requested"), [(False, True), (True, False)])
+    def test_hash_is_the_settled_none(self, inherited: bool, requested: bool) -> None:
+        held: list[object] = []
+
+        class First(Struct, eq=inherited):  # noqa: PLW1641
+            def __eq__(self, other: object) -> bool:
+                return True
+
+        class Second(Struct):
+            x: int
+
+        class Both(CachesInItsHook("__hash__", held), First, Second, eq=requested):
+            pass
+
+        assert len(held) == 2
+        assert None not in held
+        assert Both.__hash__ is None
+
+    def test_a_subclass_inherits_the_settled_match_args(self) -> None:
+        subclasses: list[type] = []
+        held: list[object] = []
+
+        class Subclassed(META):
+            def __new__(
+                metacls, name: str, bases: tuple[type, ...], namespace: dict[str, object]
+            ) -> type:
+                built = super().__new__(metacls, name, bases, namespace)
+
+                if name == "Built":
+                    subclasses.append(metacls("Sub", (built,), {}))
+                    del subclasses[0].__match_args__
+                    held.extend(subclasses[0].__match_args__ for _ in range(2))
+
+                return built
+
+        class Base(Struct, metaclass=Subclassed):
+            pass
+
+        built = META("Built", (Base,), {"__annotations__": {"x": int}, "__hash__": lambda self: 0})
+
+        assert held[0] is not built.__match_args__
+        assert subclasses[0].__match_args__ is built.__match_args__
+
+    def test_the_finalizer_of_a_replaced_value_reads_the_settled_one(self) -> None:
+        delegated: list[type] = []
+        read: list[object] = []
+
+        class Replaced(tuple[str, ...]):
+            def __del__(self) -> None:
+                read.append(delegated[0].__match_args__)
+
+        class Replacing(META):
+            def __new__(
+                metacls, name: str, bases: tuple[type, ...], namespace: dict[str, object]
+            ) -> type:
+                if name != "Built":
+                    return super().__new__(metacls, name, bases, namespace)
+
+                delegated.append(
+                    super().__new__(
+                        metacls,
+                        name,
+                        bases,
+                        {**namespace, "__match_args__": Replaced()},
+                        match_args=False,
+                    )
+                )
+                assert all(type(delegated[0].__match_args__) is Replaced for _ in range(2))
+
+                return delegated[0]
+
+        class Base(Struct, metaclass=Replacing):
+            pass
+
+        built = META("Built", (Base,), {"__annotations__": {"x": int}, "__hash__": lambda self: 0})
+
+        assert read == [("x",)]
+        assert read[0] is built.__match_args__
+
+    @pytest.mark.parametrize("vanishing_lookup", [1, 2, 3])
+    def test_match_args_that_vanish_while_they_are_dropped_are_no_error(
+        self, vanishing_lookup: int
+    ) -> None:
+        delegated: list[type] = []
+        lookups: list[object] = []
+
+        class DeletesTheEntry(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other: object) -> bool:
+                if delegated and other == "__match_args__":
+                    lookups.append(other)
+
+                    if len(lookups) == vanishing_lookup:
+                        del delegated[0].__match_args__
+
+                return False
+
+        class Vanishing(META):
+            def __new__(
+                metacls, name: str, bases: tuple[type, ...], namespace: dict[str, object]
+            ) -> type:
+                built = super().__new__(metacls, name, bases, namespace)
+
+                if name == "Built":
+                    delegated.append(built)
+
+                return built
+
+        class Base(Struct, metaclass=Vanishing):
+            pass
+
+        built = META(
+            "Built",
+            (Base,),
+            {DeletesTheEntry("__match_args__"): None, "__annotations__": {"x": int}},
+            match_args=False,
+        )
+
+        assert len(lookups) >= vanishing_lookup
+        assert built.__match_args__ == ()
