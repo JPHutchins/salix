@@ -27,6 +27,7 @@ int main(void) {
 	comparison_tests();
 	construct_tests();
 	copy_tests();
+	count_by_tests();
 	deepcopy_tests();
 	exceptions_tests();
 	fields_tests();

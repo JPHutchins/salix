@@ -8,7 +8,7 @@ import pytest
 from platforms import starts_a_subprocess
 
 import salix
-from salix import Struct, flat_tuple, getter, group_by, reachable
+from salix import Struct, count_by, flat_tuple, getter, group_by, reachable
 
 IMPORT_CODE = (
     f"import sys\nsys.path[:] = {sys.path!r}\n"
@@ -77,7 +77,7 @@ def test_a_second_subinterpreter_import_does_not_corrupt_this_interpreter():
 
 FUNCTIONS_CODE = (
     f"import sys\nsys.path[:] = {sys.path!r}\n"
-    "from salix import Struct, flat_tuple, getter, group_by, reachable\n"
+    "from salix import Struct, count_by, flat_tuple, getter, group_by, reachable\n"
     "class Node(Struct):\n"
     "    name: str\n"
     "Node.read = getter(Node, Node.name)\n"
@@ -86,6 +86,7 @@ FUNCTIONS_CODE = (
     "assert flat_tuple(lambda node: node.name, [Node('ab')]) == ('a', 'b')\n"
     "assert reachable({'a': 'b', 'b': 'a'}.__getitem__, 'a') == frozenset('ab')\n"
     "assert group_by(str.lower, 'aBA') == {'a': ('a', 'A'), 'b': ('B',)}\n"
+    "assert count_by(Node.read, [Node('a')] * 5) == {'a': 5}\n"
 )
 
 
@@ -105,6 +106,7 @@ def test_the_functions_over_fields_work_in_every_interpreter():
     assert flat_tuple(read, [Node("ab"), Node("c")]) == ("a", "b", "c")
     assert reachable({"a": "b", "b": "a"}.__getitem__, "a") == frozenset("ab")
     assert group_by(str.lower, "aBA") == {"a": ("a", "A"), "b": ("B",)}
+    assert count_by(read, [Node("a")] * 5) == {"a": 5}
 
 
 @starts_a_subprocess

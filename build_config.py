@@ -29,6 +29,7 @@ BUILD: Final = BuildConfig(
         "src/construct/replace.c",
         "src/construct/defaults.c",
         "src/construct/exceptions.c",
+        "src/count_by.c",
         "src/fields/fields.c",
         "src/fields/inheritance.c",
         "src/fields/declarations.c",

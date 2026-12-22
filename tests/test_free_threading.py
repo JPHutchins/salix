@@ -8,6 +8,7 @@ import pytest
 
 from salix import (
     Struct,
+    count_by,
     fields,
     flat_tuple,
     getter,
@@ -669,6 +670,28 @@ def test_group_by_is_safe_while_another_thread_changes_the_items() -> None:
         for _ in range(ITERATIONS):
             for key, group in group_by(lambda item: item[0], items).items():
                 assert all(item == (key,) for item in group)
+
+    run_in_roles((write, read))
+
+
+def test_count_by_is_safe_while_another_thread_writes_the_fields() -> None:
+    class Shared(Struct, frozen=False, eq=False):
+        key: object = None
+
+    items = tuple(Shared() for _ in range(6))
+    read_key = getter(Shared, Shared.key)
+
+    def write() -> None:
+        for i in range(ITERATIONS):
+            for item in items:
+                item.key = (i % 3, object)
+
+    def read() -> None:
+        for _ in range(ITERATIONS):
+            counted = count_by(read_key, items)
+
+            assert all(key is None or key[1] is object for key in counted)
+            assert sum(counted.values()) == len(items)
 
     run_in_roles((write, read))
 

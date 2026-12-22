@@ -21,6 +21,7 @@ void class_tests(void);
 void comparison_tests(void);
 void construct_tests(void);
 void copy_tests(void);
+void count_by_tests(void);
 void deepcopy_tests(void);
 void exceptions_tests(void);
 void fields_tests(void);
