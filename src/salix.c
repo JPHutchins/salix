@@ -10,6 +10,7 @@
 
 #include "construct.h"
 #include "fields.h"
+#include "getter.h"
 #include "introspection.h"
 #include "meta/settle/settle.h"
 #include "meta.h"
@@ -74,6 +75,12 @@ static PyMethodDef struct_functions[] = {
 		.ml_meth = (PyCFunction)(void (*)(void)) Struct_field_specifier,
 		.ml_flags = METH_VARARGS | METH_KEYWORDS,
 		.ml_doc = "field(*, default, kw_only) -- one field's default and keyword-only choice.",
+	},
+	{
+		.ml_name = "getter",
+		.ml_meth = (PyCFunction)(void (*)(void)) Struct_getter,
+		.ml_flags = METH_FASTCALL,
+		.ml_doc = "getter(owner, field) -- a function that reads one field of a struct.",
 	},
 	{.ml_name = NULL},
 };
@@ -255,6 +262,7 @@ static int struct_exec(PyObject * const module) {
 		copy_cache_fill(state) != RESULT_OK ||
 		introspection_install(module, state) != RESULT_OK ||
 		field_specifier_install() != RESULT_OK ||
+		getter_install() != RESULT_OK ||
 		add_frozen_instance_error(module, state) != RESULT_OK
 	) {
 		return RESULT_ERROR;

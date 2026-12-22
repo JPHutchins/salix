@@ -34,6 +34,7 @@ BUILD: Final = BuildConfig(
         "src/fields/declarations.c",
         "src/fields/forms.c",
         "src/fields/specifier.c",
+        "src/getter.c",
         "src/hash.c",
         "src/introspection.c",
         "src/meta/meta.c",

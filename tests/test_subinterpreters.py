@@ -8,7 +8,7 @@ import pytest
 from platforms import starts_a_subprocess
 
 import salix
-from salix import Struct
+from salix import Struct, getter
 
 IMPORT_CODE = (
     f"import sys\nsys.path[:] = {sys.path!r}\n"
@@ -73,6 +73,31 @@ def test_a_second_subinterpreter_import_does_not_corrupt_this_interpreter():
 
     assert Both.__hash__ is object.__hash__
     assert isinstance(hash(instance), int)
+
+
+GETTER_CODE = (
+    f"import sys\nsys.path[:] = {sys.path!r}\n"
+    "from salix import Struct, getter\n"
+    "class Node(Struct):\n"
+    "    name: str\n"
+    "Node.read = getter(Node, Node.name)\n"
+    "assert Node.read(Node('a')) == 'a'\n"
+)
+
+
+def test_a_getter_reads_in_every_interpreter():
+    if sys.version_info >= (3, 12):
+        pytest.skip("the import is refused there")
+
+    class Node(Struct):
+        name: str
+
+    read = getter(Node, Node.name)
+    run_in_subinterpreter(GETTER_CODE)
+    run_in_subinterpreter(GETTER_CODE)
+
+    assert read(Node("a")) == "a"
+    assert getter(Node, Node.name)(Node("b")) == "b"
 
 
 @starts_a_subprocess
