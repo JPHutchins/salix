@@ -289,6 +289,25 @@ running.following = (waiting, done)
 assert reachable(getter(State, State.following), (waiting,)) == frozenset({waiting, running, done})
 ```
 
+`group_by()` collects the items that share a key, and `count_by()` counts them.
+The items don't have to be sorted, and the keys stay in the order in which they
+were first found:
+
+```python
+from salix import Struct, count_by, getter, group_by
+
+
+class Call(Struct):
+    caller: str
+    callee: str
+
+
+calls = (Call("main", "read"), Call("read", "open"), Call("main", "write"))
+
+assert group_by(getter(Call, Call.caller), calls) == {"main": (calls[0], calls[2]), "read": (calls[1],)}
+assert count_by(getter(Call, Call.caller), calls) == {"main": 2, "read": 1}
+```
+
 ## Caching a computed value
 
 `functools.cached_property` caches into an instance `__dict__`; a struct has
