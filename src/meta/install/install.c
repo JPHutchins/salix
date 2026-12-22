@@ -28,6 +28,7 @@ static Py_ssize_t collect_member_offsets(
 	StructType const * struct_class,
 	Py_ssize_t const * slot_offsets,
 	Py_ssize_t field_count,
+	bool with_dict_and_weakref_list,
 	Py_ssize_t * offsets
 );
 static bool stores_a_field(
@@ -367,7 +368,7 @@ enum result ensure_singleton(
 			struct_class->heap_type.ht_type.tp_new == PyBaseObject_Type.tp_new
 		) &&
 		new_present == 0 &&
-		struct_class->struct_member_count == 0 &&
+		collect_member_offsets(struct_class, NULL, 0, true, NULL) == 0 &&
 		!bases_divert_setattro &&
 		Py_TYPE(struct_class)->tp_call == StructMeta_Type.tp_call
 	);
@@ -494,7 +495,7 @@ static Py_ssize_t * resolve_member_offsets(
 	Py_ssize_t const field_count,
 	Py_ssize_t * const member_count
 ) {
-	*member_count = collect_member_offsets(struct_class, slot_offsets, field_count, NULL);
+	*member_count = collect_member_offsets(struct_class, slot_offsets, field_count, false, NULL);
 
 	Py_ssize_t * const offsets = PyMem_New(Py_ssize_t, *member_count > 0 ? *member_count : 1);
 
@@ -504,7 +505,7 @@ static Py_ssize_t * resolve_member_offsets(
 		return NULL;
 	}
 
-	collect_member_offsets(struct_class, slot_offsets, field_count, offsets);
+	collect_member_offsets(struct_class, slot_offsets, field_count, false, offsets);
 
 	return offsets;
 }
@@ -513,6 +514,7 @@ static Py_ssize_t collect_member_offsets(
 	StructType const * const struct_class,
 	Py_ssize_t const * const slot_offsets,
 	Py_ssize_t const field_count,
+	bool const with_dict_and_weakref_list,
 	Py_ssize_t * const offsets
 ) {
 	Py_ssize_t collected = 0;
@@ -529,6 +531,13 @@ static Py_ssize_t collect_member_offsets(
 		) {
 			if (
 				member->type != SLOT_MEMBER_TYPE ||
+				(
+					!with_dict_and_weakref_list &&
+					(
+						member->offset == struct_class->heap_type.ht_type.tp_dictoffset ||
+						member->offset == struct_class->heap_type.ht_type.tp_weaklistoffset
+					)
+				) ||
 				stores_a_field(member->offset, slot_offsets, field_count)
 			) {
 				continue;

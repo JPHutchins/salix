@@ -24,6 +24,49 @@ class Foreign:
     __slots__ = tuple("abcdefgh")
 """
 
+WITH_COMPILED_TYPES = f"""{WITHOUT_CORE_DUMPS}
+import salix
+class Member(ctypes.Structure):
+    _fields_ = [
+        ("name", ctypes.c_char_p),
+        ("type", ctypes.c_int),
+        ("offset", ctypes.c_ssize_t),
+        ("flags", ctypes.c_int),
+        ("doc", ctypes.c_char_p),
+    ]
+class Slot(ctypes.Structure):
+    _fields_ = [("slot", ctypes.c_int), ("pointer", ctypes.c_void_p)]
+class Specification(ctypes.Structure):
+    _fields_ = [
+        ("name", ctypes.c_char_p),
+        ("basicsize", ctypes.c_int),
+        ("itemsize", ctypes.c_int),
+        ("flags", ctypes.c_uint),
+        ("slots", ctypes.POINTER(Slot)),
+    ]
+T_OBJECT_EX, T_PYSSIZET, READONLY, PY_TP_MEMBERS, PY_TPFLAGS_BASETYPE = 16, 19, 1, 72, 1 << 10
+type_from_specification = ctypes.pythonapi.PyType_FromSpecWithBases
+type_from_specification.argtypes = [ctypes.POINTER(Specification), ctypes.py_object]
+type_from_specification.restype = ctypes.py_object
+kept_alive = []
+def member(name: str, position: int) -> Member:
+    offset = object.__basicsize__ + position * ctypes.sizeof(ctypes.c_void_p)
+    return (
+        Member(name.encode(), T_PYSSIZET, offset, READONLY) if name.endswith("offset__") else
+        Member(name.encode(), T_OBJECT_EX, offset)
+    )
+def compiled_type(base: type, words: int, **positions: int) -> type:
+    members = (Member * (len(positions) + 1))(*map(member, positions, positions.values()))
+    slots = (Slot * 2)(Slot(PY_TP_MEMBERS, ctypes.cast(members, ctypes.c_void_p)))
+    kept_alive.extend((members, slots, Specification(
+        b"compiled.Compiled",
+        object.__basicsize__ + words * ctypes.sizeof(ctypes.c_void_p),
+        0,
+        PY_TPFLAGS_BASETYPE,
+        slots,
+    )))
+    return type_from_specification(kept_alive[-1], (base,))
+"""
 
 class Foreign:
     __slots__ = tuple("abcdefgh")
@@ -128,6 +171,60 @@ print(reference() is original)
 del original
 print(reference() is None)
 """).split() == ["True", "True"]
+
+
+@starts_a_subprocess
+@every_operation
+@pytest.mark.parametrize("bases", ["Compiled, salix.Struct", "salix.Struct, Compiled"])
+@pytest.mark.parametrize(
+    "compiled",
+    [
+        """compiled_type(
+            object, 2, __dictoffset__=0, __weaklistoffset__=1, __dict__=0, __weakref__=1
+        )""",
+        """compiled_type(
+            compiled_type(object, 2, __dictoffset__=0, __weaklistoffset__=1, __dict__=0, __weakref__=1),
+            4, __dictoffset__=2, __weaklistoffset__=3, __dict__=2, __weakref__=3
+        )""",
+        """compiled_type(
+            compiled_type(object, 2, __dict__=0, __weakref__=1), 2, __dictoffset__=0, __weaklistoffset__=1
+        )""",
+    ],
+    ids=["one_class", "each_class_its_own", "offset_set_by_the_derived_class"],
+)
+def test_a_base_that_lists_its_weakref_list_as_a_slot_leaves_the_copy_without_weakrefs(
+    compiled: str, bases: str, operation: str
+) -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITH_COMPILED_TYPES}
+import copy
+import os
+import weakref
+Compiled = {compiled}
+class Holder({bases}, frozen=False):
+    x: int
+original = Holder(1)
+original.free = [2]
+reference = weakref.ref(original)
+copied = {operation}
+print(copied.x, copied.free, weakref.getweakrefcount(copied), flush=True)
+if weakref.ref(copied)() is not copied:
+    os._exit(1)
+copied.added = 3
+print(hasattr(original, "added"))
+del copied
+print(reference() is original)
+del original
+print(reference() is None)
+""").splitlines() == ["1 [2] 0", "False", "True", "True"]
+
+
+@starts_a_subprocess
+def test_a_frozen_struct_without_fields_over_a_base_that_lists_its_dict_as_a_slot_is_no_singleton() -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITH_COMPILED_TYPES}
+class Empty(compiled_type(object, 1, __dictoffset__=0, __dict__=0), salix.Struct, frozen=True):
+    pass
+print(Empty() is Empty())
+""") == "False"
 
 
 @copies_a_struct
