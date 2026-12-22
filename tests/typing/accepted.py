@@ -15,6 +15,7 @@ from salix import (
     flat_tuple,
     from_mapping,
     getter,
+    reachable,
     replace,
     set_field,
     to_dict,
@@ -75,6 +76,23 @@ class Tree(Struct):
 
 class Colored(Tree):
     color: str = "green"
+
+
+class Step(Struct, eq=False):
+    following: "tuple[Step, ...]" = ()
+
+
+class WritableStep(Struct, eq=False, frozen=False):
+    following: "tuple[WritableStep, ...]" = ()
+
+
+class NamedStep(WritableStep, frozen=False):
+    others: "tuple[NamedStep, ...]" = ()
+
+
+class HasNeeds(Protocol):
+    @property
+    def needs(self) -> "tuple[HasNeeds, ...]": ...
 
 
 class Explicit(Struct, frozen=True):
@@ -263,6 +281,33 @@ def flat_tuple_takes_items_of_a_subclass() -> None:
 
     assert_type(flat_tuple(children_of, [Colored("a")]), tuple[Tree, ...])
     assert_type(flat_tuple(getter(Colored, Colored.children), [Colored("a")]), tuple[Tree, ...])
+
+
+def reachable_collects_the_type_of_the_roots(calls: dict[str, tuple[str, ...]], colored: list[Colored]) -> None:
+    def children(tree: Tree) -> Iterator[Tree]:
+        yield from tree.children
+
+    children_of = getter(Tree, Tree.children)
+    of_a_subclass: frozenset[Tree] = reachable(children_of, colored)
+
+    assert_type(of_a_subclass, frozenset[Tree])
+    assert_type(reachable(calls.__getitem__, ("main",)), frozenset[str])
+    assert_type(reachable(lambda name: calls.get(name, ()), {"main"}), frozenset[str])
+    assert_type(reachable(getter(Tree, Tree.children), [Tree("a")]), frozenset[Tree])
+    assert_type(reachable(children_of, (Tree("a"),)), frozenset[Tree])
+    assert_type(reachable(children, (Tree("a"),)), frozenset[Tree])
+    assert_type(partial(reachable, calls.__getitem__)(("main",)), frozenset[str])
+    assert_type(reachable(getter(Step, Step.following), (Step(),)), frozenset[Step])
+    assert_type(reachable(getter(WritableStep, WritableStep.following), (WritableStep(),)), frozenset[WritableStep])
+    assert_type(reachable(lambda step: step.following, (WritableStep(),)), frozenset[WritableStep])
+    assert_type(reachable(getter(NamedStep, NamedStep.others), (NamedStep(),)), frozenset[NamedStep])
+
+
+def reachable_takes_items_of_a_protocol(roots: list[HasNeeds]) -> None:
+    def needs(item: HasNeeds) -> tuple[HasNeeds, ...]:
+        return item.needs
+
+    assert_type(reachable(needs, roots), frozenset[HasNeeds])
 
 
 def the_frozen_refusal_is_an_attribute_error() -> None:
