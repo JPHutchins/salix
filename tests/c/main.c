@@ -32,6 +32,7 @@ int main(void) {
 	fields_tests();
 	flat_tuple_tests();
 	forms_tests();
+	group_by_tests();
 	handoff_tests();
 	hash_tests();
 	init_owner_tests();

@@ -36,6 +36,7 @@ BUILD: Final = BuildConfig(
         "src/fields/specifier.c",
         "src/flat_tuple.c",
         "src/getter.c",
+        "src/group_by.c",
         "src/hash.c",
         "src/introspection.c",
         "src/meta/meta.c",

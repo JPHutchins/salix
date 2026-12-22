@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterable, Iterator
 from typing import TypeVar
 
 T = TypeVar("T")
+K = TypeVar("K")
 
 
 class Interrupted(BaseException):
@@ -91,6 +92,24 @@ class Disruptive:
         return isinstance(other, Disruptive) and self.index == other.index
 
 
+class Key:
+    def __init__(self, index: int, released: list[int], found: Callable[["Key"], None]) -> None:
+        self.index = index
+        self.released = released
+        self.found = found
+
+    def __hash__(self) -> int:
+        self.found(self)
+
+        return self.index
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Key) and self.index == other.index
+
+    def __del__(self) -> None:
+        self.released.append(self.index)
+
+
 def yields_then_fails() -> Iterator[object]:
     yield 1
     raise KeyError("from a generator")
@@ -101,6 +120,10 @@ def outcome(run: Callable[[], T]) -> T | tuple[type[BaseException], str]:
         return run()
     except BaseException as error:  # noqa: BLE001
         return type(error), str(error)
+
+
+def ordered(run: Callable[[], dict[K, T]]) -> list[tuple[K, T]] | tuple[type[BaseException], str]:
+    return outcome(lambda: list(run().items()))
 
 
 def holders(item: object, kind: type[T]) -> list[T]:
@@ -126,4 +149,17 @@ ITERABLES: dict[str, Callable[[], Iterable[object]]] = {
     "an error from __next__": lambda: FailsInNext(ValueError("fails")),
     "an interrupt from __next__": lambda: FailsInNext(Interrupted("stops")),
     "an error from a generator": yields_then_fails,
+}
+
+NAN = float("nan")
+
+KEYS: dict[str, tuple[object, ...]] = {
+    "equal": ("a", "b", "a", "b", "a"),
+    "equal and of several types": (1, True, 0, 1.0, False),
+    "not equal to themselves": (NAN, NAN, float("nan")),
+    "unhashable": (1, [], 2),
+    "unhashable in a tuple": ((1,), (1, [])),
+    "a set": (frozenset({1}), {1}),
+    "an error from __hash__": (1, FailsToHash()),
+    "an error from __eq__": ("a", FailsToCompare("a")),
 }
