@@ -68,9 +68,9 @@ def test_a_dispatch_table_rebound_after_the_first_struct_deepcopy_is_still_seen(
     [(True, "rebound"), (True, "mutated_in_place"), (False, "rebound")],
     ids=["rebound_after_first_use", "mutated_in_place_after_first_use", "rebound_before_first_use"],
 )
-def test_a_default_copy_sees_a_dispatch_table_change_as_copy_deepcopy_does_before_or_after_first_use(
+def test_a_default_declared_after_a_dispatch_table_change_is_copied_as_copy_deepcopy_does_before_or_after_first_use(
     first_use: bool, change: str
-):
+) -> None:
     assert printed_by_a_fresh_interpreter(f"""
         import copy
         import salix
@@ -97,6 +97,46 @@ def test_a_default_copy_sees_a_dispatch_table_change_as_copy_deepcopy_does_befor
 
         print(type(Holder().v).__name__, type(copy.deepcopy(declared)).__name__)
     """) == "frozenset frozenset"
+
+
+@pytest.mark.parametrize(
+    ("first_use", "change"),
+    [(True, "mutated_in_place"), (False, "rebound"), (False, "mutated_in_place")],
+    ids=["mutated_in_place_after_first_use", "rebound_before_first_use", "mutated_in_place_before_first_use"],
+)
+def test_the_copy_gates_see_a_dispatch_table_change_made_after_the_default_was_declared(
+    first_use: bool, change: str
+) -> None:
+    assert printed_by_a_fresh_interpreter(f"""
+        import copy
+        import salix
+        from deepcopy_calls import result_and_deepcopy_calls_from_outside_copy
+
+        declared = {{1, 2}}
+
+        class Holder(salix.Struct):
+            v: set = declared
+
+        def reduced(value):
+            return (set, ([*value, 3],))
+
+        def rebound():
+            copy.dispatch_table = {{**copy.dispatch_table, set: reduced}}
+
+        def mutated_in_place():
+            copy.dispatch_table[set] = reduced
+
+        def print_copies():
+            (first, second), calls = result_and_deepcopy_calls_from_outside_copy(lambda: (Holder().v, Holder().v))
+            print(first, first == second == copy.deepcopy(declared), first is not second, calls)
+
+        if {first_use}:
+            Holder()
+        {change}()
+        print_copies()
+        del copy.dispatch_table[set]
+        print_copies()
+    """, imports_test_helpers=True).splitlines() == ["{1, 2, 3} True True 2", "{1, 2} True True 0"]
 
 
 @pytest.mark.parametrize(
