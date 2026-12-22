@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from salix import Struct, fields, replace, set_field, to_dict
+from salix import Struct, fields, flat_tuple, getter, replace, set_field, to_dict
 
 pytestmark = pytest.mark.skipif(
     not sysconfig.get_config_var("Py_GIL_DISABLED"), reason="not a free-threaded build"
@@ -481,6 +481,70 @@ def test_a_shared_struct_is_safe_to_read_as_a_dict_while_another_thread_writes_i
                 assert values["first"] >= values["second"]
 
     run_in_roles((write,) + (read,) * (THREADS - 1))
+
+
+def test_a_getter_is_safe_to_call_while_another_thread_writes_the_field():
+    class Shared(Struct, frozen=False):
+        value: object
+
+    class Sealed(Struct):
+        value: object
+
+    shared = Shared([0, 0])
+    sealed = Sealed([0, 0])
+    read_shared = getter(Shared, Shared.value)
+    read_sealed = getter(Sealed, Sealed.value)
+    rounds = ITERATIONS * 5
+
+    def write():
+        for i in range(rounds):
+            shared.value = [i, i]
+            set_field(sealed, "value", [i, i])
+
+    def read():
+        for _ in range(rounds):
+            for first, second in (read_shared(shared), read_sealed(sealed)):
+                assert first == second
+
+    run_in_roles((write, read))
+
+
+def test_flat_tuple_is_safe_while_another_thread_writes_the_fields_and_the_items():
+    class Shared(Struct, frozen=False):
+        value: object
+
+    shared = [Shared([0, 0]) for _ in range(5)]
+    read_value = getter(Shared, Shared.value)
+
+    def write():
+        for i in range(ITERATIONS):
+            shared[i % 5].value = [i, i]
+            shared[i % 5] = Shared((i, i))
+
+    def read():
+        for _ in range(ITERATIONS):
+            joined = flat_tuple(read_value, shared)
+
+            assert joined[::2] == joined[1::2]
+            assert len(joined) == 10
+
+    run_in_roles((write, read))
+
+
+def test_flat_tuple_is_safe_while_another_thread_changes_a_piece():
+    piece = []
+
+    def write():
+        for i in range(ITERATIONS):
+            piece.append([i])
+            piece.append([i])
+            piece.clear()
+
+    def read():
+        for _ in range(ITERATIONS):
+            assert all(type(value) is list for value in flat_tuple(lambda _: piece, range(3)))
+
+    run_in_roles((write, read))
 
 
 CLASSES_CREATED = 2_000

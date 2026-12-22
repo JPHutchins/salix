@@ -1,7 +1,7 @@
 import sys
 from dataclasses import KW_ONLY, InitVar, dataclass
 
-from salix import Struct, field, fields, replace, set_field, to_dict
+from salix import Struct, field, fields, flat_tuple, getter, replace, set_field, to_dict
 
 
 class Point(Struct):
@@ -194,6 +194,30 @@ def fields_refuses_a_value_that_is_not_a_struct() -> None:
 
 def a_field_record_is_read_only() -> None:
     fields(Point)[0].name = "renamed"  # type: ignore[misc]
+
+
+def getter_refuses_an_owner_that_is_not_a_struct_class() -> None:
+    getter(int, int.real)  # type: ignore[type-var]
+
+
+def getter_takes_no_keywords() -> None:
+    getter(owner=Point, field=Point.x)  # type: ignore[call-arg]
+
+
+def a_getter_refuses_an_item_of_another_class() -> None:
+    getter(Point, Point.x)(Mutable(1))  # type: ignore[arg-type]
+
+
+def flat_tuple_refuses_a_function_whose_result_is_not_iterable() -> None:
+    flat_tuple(getter(Point, Point.x), [Point(1, "two")])  # type: ignore[arg-type]
+
+
+def flat_tuple_refuses_the_getter_of_another_struct() -> None:
+    flat_tuple(getter(Point, Point.y), [Mutable(1)])  # type: ignore[arg-type]
+
+
+def flat_tuple_refuses_items_that_are_not_iterable() -> None:
+    flat_tuple(getter(Point, Point.y), Point(1, "two"))  # type: ignore[arg-type]
 
 
 def replace_refuses_a_value_that_is_not_a_struct() -> None:

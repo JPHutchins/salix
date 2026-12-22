@@ -339,7 +339,7 @@ static PyObject * field_records_of(StructType const * const type) {
 	return py_move(&records);
 }
 
-static PyObject * refused_non_struct(char const * const expected, PyObject * const object) {
+PyObject * refused_non_struct(char const * const expected, PyObject * const object) {
 	PyErr_Format(
 		PyExc_TypeError,
 		PyType_Check(object) ? "%s, not the class %.200s" : "%s, not an instance of %.200s",

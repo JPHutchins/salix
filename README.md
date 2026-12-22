@@ -248,6 +248,27 @@ class Flag(Struct):
 assert list(to_dict(Flag("verbose")).items()) == [("name", "verbose"), ("count", 1)]
 ```
 
+## Functions over fields
+
+`getter()` names a field as a function, and type checkers infer what it
+returns. `flat_tuple()` joins what a function returns for each item into one
+tuple, and reads a getter's field without calling Python:
+
+```python
+from salix import Struct, flat_tuple, getter
+
+
+class Node(Struct):
+    name: str
+    children: tuple["Node", ...] = ()
+
+
+nodes = (Node("b", (Node("c"), Node("d"))), Node("a"))
+
+assert flat_tuple(getter(Node, Node.children), nodes) == (Node("c"), Node("d"))
+assert sorted(nodes, key=getter(Node, Node.name)) == [nodes[1], nodes[0]]
+```
+
 ## Caching a computed value
 
 `functools.cached_property` caches into an instance `__dict__`; a struct has

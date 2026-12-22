@@ -1,4 +1,6 @@
+from collections.abc import Callable, Iterator
 from dataclasses import KW_ONLY, InitVar
+from functools import partial
 from typing import Any, ClassVar, Generic, Literal, Protocol, TypeVar
 
 from typing_extensions import assert_type
@@ -10,7 +12,9 @@ from salix import (
     Struct,
     field,
     fields,
+    flat_tuple,
     from_mapping,
+    getter,
     replace,
     set_field,
     to_dict,
@@ -57,6 +61,20 @@ T = TypeVar("T")
 
 class Ok(Struct, Generic[T]):
     value: T
+
+
+class OkInteger(Ok[int]):
+    pass
+
+
+class Tree(Struct):
+    name: str
+    children: "tuple[Tree, ...]" = ()
+    size: int = field(kw_only=True, default=0)
+
+
+class Colored(Tree):
+    color: str = "green"
 
 
 class Explicit(Struct, frozen=True):
@@ -213,6 +231,38 @@ def fields_reads_records_from_a_class_or_an_instance() -> None:
     assert_type(fields(Point)[0].annotated_metadata, tuple[Any, ...])
     assert_type(fields(Point)[0].__replace__(name="renamed"), Field)
     assert_type(fields(Point)[0].default is MISSING, bool)
+
+
+def a_getter_is_a_function_from_the_owner_to_the_type_of_the_field() -> None:
+    assert_type(getter(Tree, Tree.name), Callable[[Tree], str])
+    assert_type(getter(Tree, Tree.children), Callable[[Tree], tuple[Tree, ...]])
+    assert_type(getter(Tree, Tree.size), Callable[[Tree], int])
+    assert_type(getter(Colored, Colored.name), Callable[[Colored], str])
+    assert_type(getter(Colored, Tree.name), Callable[[Colored], str])
+    assert_type(getter(OkInteger, OkInteger.value), Callable[[OkInteger], int])
+
+
+def a_getter_is_a_sort_key() -> None:
+    assert_type(sorted([Tree("a")], key=getter(Tree, Tree.name)), list[Tree])
+    assert_type(max([Tree("a")], key=getter(Tree, Tree.size)), Tree)
+
+
+def flat_tuple_joins_what_the_function_returns() -> None:
+    def descendants(tree: Tree) -> Iterator[Tree]:
+        yield from tree.children
+
+    assert_type(flat_tuple(getter(Tree, Tree.children), [Tree("a")]), tuple[Tree, ...])
+    assert_type(flat_tuple(descendants, (Tree("a"),)), tuple[Tree, ...])
+    assert_type(flat_tuple(lambda tree: tree.children, [Tree("a")]), tuple[Tree, ...])
+    assert_type(flat_tuple(str.split, ["a b"]), tuple[str, ...])
+    assert_type(partial(flat_tuple, getter(Tree, Tree.children))([Tree("a")]), tuple[Tree, ...])
+
+
+def flat_tuple_takes_items_of_a_subclass() -> None:
+    children_of = getter(Tree, Tree.children)
+
+    assert_type(flat_tuple(children_of, [Colored("a")]), tuple[Tree, ...])
+    assert_type(flat_tuple(getter(Colored, Colored.children), [Colored("a")]), tuple[Tree, ...])
 
 
 def the_frozen_refusal_is_an_attribute_error() -> None:

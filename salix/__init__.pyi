@@ -1,9 +1,11 @@
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Final, Protocol, TypeVar, final, overload
 
 from typing_extensions import ParamSpec, Self, dataclass_transform
 
 _T = TypeVar("_T")
+_Item = TypeVar("_Item")
+_Piece = TypeVar("_Piece")
 
 @overload
 def field(*, default: _T, kw_only: bool = ...) -> _T: ...
@@ -54,6 +56,10 @@ def replace(
 ) -> _StructT_co: ...
 def from_mapping(cls: type[_StructT], values: Mapping[str, object], /) -> _StructT: ...
 def to_dict(instance: Struct, /) -> dict[str, object]: ...
+def getter(owner: type[_StructT], field: _T, /) -> Callable[[_StructT], _T]: ...
+def flat_tuple(
+    pieces: Callable[[_Item], Iterable[_Piece]], items: Iterable[_Item], /
+) -> tuple[_Piece, ...]: ...
 
 class FrozenInstanceError(AttributeError): ...
 
