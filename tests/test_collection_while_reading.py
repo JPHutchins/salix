@@ -1,0 +1,125 @@
+import copy
+import gc
+import sys
+import sysconfig
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from platforms import printed_by_a_fresh_interpreter, starts_a_subprocess
+
+from salix import Struct, field, from_mapping, replace, set_field
+
+has_exception_groups = pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
+
+
+def outcomes(scenario: str) -> set[str]:
+    return set(
+        printed_by_a_fresh_interpreter(
+            f"""
+            import changed_by_a_collection as changed
+            print(*sorted(changed.outcomes(lambda: changed.{scenario})), sep="\\n")
+            """,
+            imports_test_helpers=True,
+            debugs_memory=True,
+        ).split("\n")
+    )
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize(
+    ("base", "change"),
+    [
+        ("object", "clear"),
+        ("object", "grow"),
+        ("Exception", "clear"),
+        ("Exception", "grow"),
+        pytest.param("ExceptionGroup", "clear", marks=has_exception_groups),
+        pytest.param("ExceptionGroup", "grow", marks=has_exception_groups),
+    ],
+)
+def test_a_dict_changed_by_a_collection_reaches_an_own_init_whole(base: str, change: str) -> None:
+    assert outcomes(f"dict_given_to_an_own_init({change!r}, {base})") <= {
+        "[False]",
+        "[True]",
+        "TypeError: Owner() missing required argument 'message'",
+        "TypeError: Owner() got an unexpected keyword argument 'g0'",
+    }
+
+
+@pytest.mark.skipif(
+    bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+    reason="a free-threaded build copies the dict through its own methods",
+)
+def test_an_own_init_gets_what_a_dict_with_its_own_methods_stores() -> None:
+    class Filtered(dict[str, int]):
+        def __iter__(self) -> Iterator[str]:
+            return iter(["x"])
+
+        def keys(self) -> Any:
+            return ["x"]
+
+        def __getitem__(self, name: str) -> int:
+            return -1
+
+    class Point(Struct):
+        x: int
+        y: int
+
+        def __init__(self, x: int, y: int) -> None:
+            set_field(self, "x", x)
+            set_field(self, "y", y)
+
+    assert from_mapping(Point, Filtered(x=1, y=2)) == Point(1, 2)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_reading_leaves_the_collector_as_it_was(enabled: bool) -> None:
+    class Base:
+        pass
+
+    class Point(Base, Struct):
+        x: list[int] = field(default=[1])
+        y: dict[str, int] = field(default={"a": 1})
+
+    class Own(Struct):
+        x: int
+
+        def __init__(self, x: int) -> None:
+            if x < 0:
+                raise ValueError(x)
+
+            set_field(self, "x", x)
+
+    was_enabled = gc.isenabled()
+
+    try:
+        (gc.enable if enabled else gc.disable)()
+        point = Point()
+        vars(point)["note"] = [1]
+        after = []
+
+        for read in (
+            Point,
+            lambda: replace(point, x=[2]),
+            lambda: copy.copy(point),
+            lambda: copy.deepcopy(point),
+            lambda: from_mapping(Own, {"x": 1}),
+            lambda: type(Struct)("Made", (Struct,), {"__annotations__": {"x": int}, "__slots__": ["x"]}),
+        ):
+            read()
+            after.append(gc.isenabled())
+
+        with pytest.raises(ValueError, match="-1"):
+            from_mapping(Own, {"x": -1})
+
+        after.append(gc.isenabled())
+
+        with pytest.raises(TypeError, match="__slots__ items must be strings"):
+            type(Struct)("Made", (Struct,), {"__annotations__": {"x": int}, "__slots__": [1]})
+
+        after.append(gc.isenabled())
+    finally:
+        (gc.enable if was_enabled else gc.disable)()
+
+    assert after == [enabled] * 8

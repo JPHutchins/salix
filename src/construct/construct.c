@@ -549,8 +549,14 @@ PyObject * Struct_from_mapping(PyObject * const module, PyObject * const argumen
 	PY_MOVABLE(init_keywords, NULL);
 
 	if (type->struct_own_init && !type->struct_family_owned) {
+		bool const copies = allocating_collects && Py_TYPE(values)->tp_iter == PyDict_Type.tp_iter;
+
 		if (dict_values != NULL) {
-			init_keywords = Py_NewRef(dict_values);
+			init_keywords = copies ? dict_copy(dict_values) : Py_NewRef(dict_values);
+
+			if (init_keywords == NULL) {
+				return NULL;
+			}
 		} else {
 			init_keywords = PyDict_New();
 

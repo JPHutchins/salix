@@ -12,6 +12,11 @@
 #define PY_OWNED_REFERENCES(name, initializer) \
 	__attribute__((cleanup(py_release_references))) struct owned_references const name = (initializer)
 
+#define COLLECTOR_PAUSED(name, wanted) \
+	__attribute__((cleanup(resume_the_collector))) bool const name = \
+		allocating_collects && (wanted) && PyGC_Disable()
+
+static bool const allocating_collects = PY_VERSION_HEX < 0x030C0000;
 enum { REFERENCES_KEPT_ON_THE_STACK = 4 };
 
 struct owned_references {
@@ -28,6 +33,16 @@ static inline PyObject * py_move(PyObject * * const reference) {
 	*reference = NULL;
 
 	return moved;
+}
+
+static inline void resume_the_collector(bool const * const was_enabled) {
+	(void) (*was_enabled && PyGC_Enable());
+}
+
+static inline PyObject * dict_copy(PyObject * const dict) {
+	COLLECTOR_PAUSED(was_enabled, Py_TYPE(dict)->tp_iter == PyDict_Type.tp_iter);
+
+	return PyDict_Copy(dict);
 }
 
 static inline bool references_fit_on_the_stack(Py_ssize_t const count) {
