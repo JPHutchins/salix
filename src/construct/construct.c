@@ -230,7 +230,11 @@ PyObject * Struct_vectorcall(
 
 		PY_MOVABLE(keywords, NULL);
 
-		if (keyword_names != NULL && PyTuple_GET_SIZE(keyword_names) > 0) {
+		if (
+			keyword_names != NULL &&
+			PyTuple_GET_SIZE(keyword_names) > 0 &&
+			python_class->tp_new != ((PyTypeObject *) PyExc_BaseException)->tp_new
+		) {
 			keywords = PyDict_New();
 
 			if (keywords == NULL) {

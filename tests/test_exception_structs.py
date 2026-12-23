@@ -845,6 +845,59 @@ def test_the_family_new_receives_the_call_keywords():
     assert error.x == 1
 
 
+NEW_ARGUMENTS: dict[type[BaseException], tuple[object, ...]] = {
+    Exception: (),
+    ValueError: (),
+    **({ExceptionGroup: ("message", [ValueError()])} if sys.version_info >= (3, 11) else {}),
+}
+
+
+@pytest.mark.parametrize(("exception", "arguments"), NEW_ARGUMENTS.items())
+def test_a_base_with_a_new_of_its_own_receives_the_call_keywords(
+    exception: type[BaseException], arguments: tuple[object, ...]
+) -> None:
+    received: list[dict[str, object]] = []
+
+    class Receiving(exception):  # type: ignore[misc,valid-type]
+        def __new__(cls, *args: object, **keywords: object) -> object:
+            received.append(keywords)
+
+            return super().__new__(cls, *arguments)
+
+    class Built(Receiving, Struct):
+        first: int
+        second: int
+
+    built = Built(second=2, first=1)
+
+    assert received == [{"first": 1, "second": 2}]
+    assert (built.first, built.second) == (1, 2)
+
+
+@pytest.mark.parametrize("exception", NEW_ARGUMENTS)
+def test_the_keywords_are_hashed_only_for_a_base_with_a_new_of_its_own(
+    exception: type[BaseException],
+) -> None:
+    hashed: list[str] = []
+
+    class RecordsItsHash(str):
+        def __hash__(self) -> int:
+            hashed.append(str(self))
+
+            return str.__hash__(self)
+
+    class Built(exception, Struct):  # type: ignore[misc,valid-type]
+        first: int
+        second: int
+
+    row = {RecordsItsHash("first"): 1, RecordsItsHash("second"): 2}
+    hashed.clear()
+    built = Built(**row)
+
+    assert hashed == ([] if exception in (Exception, ValueError) else ["first", "second"])
+    assert (built.first, built.second) == (1, 2)
+
+
 def test_copy_arms_carry_the_family_members():
     import copy
 
