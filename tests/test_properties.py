@@ -1,6 +1,6 @@
 import copy
 
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from values import HASHABLE, Coordinate, Frozen, Inner
 
@@ -73,6 +73,10 @@ def deep_copies(value: object) -> bool:
         return False
 
     return True
+
+
+def test_property_tests_have_no_deadline() -> None:
+    assert settings().deadline is None
 
 
 @given(VALUES, VALUES)
