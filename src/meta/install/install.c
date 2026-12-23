@@ -292,11 +292,13 @@ enum result install_constructor(StructType * const struct_class, PyObject * cons
 		return RESULT_ERROR;
 	}
 
-	PyTypeObject const * const exception = constructing_exception(&struct_class->heap_type.ht_type);
+	struct constructing const constructing = constructing_type(&struct_class->heap_type.ht_type);
+
+	struct_class->struct_family_owned = constructing.exception_family;
 
 	if (
 		definer.tag == NEW_DEFINER_ALLOCATOR &&
-		refuse_dropped_fields(struct_class, exception) != RESULT_OK
+		refuse_dropped_fields(struct_class, constructing.type) != RESULT_OK
 	) {
 		return RESULT_ERROR;
 	}
@@ -344,7 +346,6 @@ enum result install_constructor(StructType * const struct_class, PyObject * cons
 	}
 
 	struct_class->struct_author_new = author_new_in_chain(&struct_class->heap_type.ht_type);
-	struct_class->struct_family_owned = exception != NULL;
 	struct_class->struct_group_family = group_family_in_mro(&struct_class->heap_type.ht_type);
 
 	struct field_lookup const message = field_named(struct_class, "message");

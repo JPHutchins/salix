@@ -411,6 +411,9 @@ def test_replace_refuses_a_struct_whose_init_comes_from_a_builtin_container(co_b
     class Over(co_base, Struct, frozen=False):
         a: int = 0
 
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
+
     with pytest.raises(TypeError, match=rf"takes its __init__ from {re.escape(owner)}, a built-in that salix does not pass"):
         replace(Over(), a=7)
 
@@ -449,6 +452,9 @@ def test_rebinding_init_to_python_lifts_the_built_in_refusal():
     class Over(dict, Struct, frozen=False):
         a: int = 0
 
+        def __new__(cls, *args: object, **keywords: object) -> object:
+            return super().__new__(cls, *args, **keywords)
+
     def init(self: Over, a: int = 0) -> None:
         dict.__init__(self)
         set_field(self, "a", a)
@@ -463,6 +469,9 @@ def test_a_body_init_assigned_from_a_container_names_the_container():
         a: int = 0
         __init__ = dict.__init__
 
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
+
     with pytest.raises(TypeError, match="'Assigned' takes its __init__ from dict,"):
         replace(Assigned(), a=7)
 
@@ -471,6 +480,9 @@ def test_an_init_var_struct_over_a_container_is_refused_because_replace_calls_th
     class WithInitVar(dict, Struct, frozen=False):
         a: int = 0
         flag: dataclasses.InitVar[int] = 1
+
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
 
     with pytest.raises(TypeError, match="takes its __init__ from dict,"):
         replace(WithInitVar(), a=7)

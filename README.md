@@ -78,6 +78,11 @@ assert HttpError(404).args == (404,)
 `__init__ = object.__init__` is accepted too: it restores the field constructor
 and leaves the exception's own attributes, such as `errno`, unset.
 
+A struct with fields on any other built-in type whose `__init__` is written in
+C, such as `dict` or `list`, is refused too, unless a Python `__init__` or
+`__new__` takes over. `object.__init__` isn't enough for a type that also has a
+`__new__` of its own, as these two do.
+
 The keywords opt out of the defaults. `frozen=False` opens the record for
 writes and drops the hashing — under the default `eq=True` a writable struct
 is unhashable, and a body `__hash__` still stands. `eq=False` drops the value

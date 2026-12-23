@@ -6,12 +6,14 @@
 #include "../../owned.h"
 #include "../../result.h"
 
+static PyTypeObject * native_init_type(PyTypeObject * type);
+
 enum result refuse_dropped_fields(
 	StructType const * const struct_class,
-	PyTypeObject const * const exception
+	PyTypeObject const * const constructing
 ) {
 	if (
-		exception == NULL ||
+		constructing == NULL ||
 		!struct_class->struct_own_init ||
 		struct_class->struct_field_count == 0
 	) {
@@ -23,8 +25,8 @@ enum result refuse_dropped_fields(
 		"a struct with fields cannot extend %.200s without an __init__ of its own: "
 		"%.200s takes the constructor's arguments and the fields never receive them; "
 		"define __init__ and set the fields with set_field",
-		exception->tp_name,
-		exception->tp_name
+		constructing->tp_name,
+		constructing->tp_name
 	);
 
 	return RESULT_ERROR;
@@ -142,7 +144,7 @@ bool group_family_in_mro(PyTypeObject * const cls) {
 	return false;
 }
 
-PyTypeObject * constructing_exception(PyTypeObject * const cls) {
+struct constructing constructing_type(PyTypeObject * const cls) {
 	PyObject * const mro = cls->tp_mro;
 
 	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); ++i) {
@@ -153,17 +155,37 @@ PyTypeObject * constructing_exception(PyTypeObject * const cls) {
 			continue;
 		}
 
-		return (
-			(
-				(entry->tp_flags & Py_TPFLAGS_HEAPTYPE) == 0 &&
-				PyType_FastSubclass(entry, Py_TPFLAGS_BASE_EXC_SUBCLASS) &&
-				owner == INIT_OWNER_AUTHOR
-			) ? entry :
-			NULL
-		);
+		if ((entry->tp_flags & Py_TPFLAGS_HEAPTYPE) == 0) {
+			return (struct constructing){
+				.type = owner == INIT_OWNER_AUTHOR ? entry : NULL,
+				.exception_family = (
+					owner == INIT_OWNER_AUTHOR &&
+					PyType_FastSubclass(entry, Py_TPFLAGS_BASE_EXC_SUBCLASS)
+				),
+			};
+		}
+
+		return (struct constructing){
+			.type = (
+				PyType_FastSubclass(entry, Py_TPFLAGS_BASE_EXC_SUBCLASS) ? NULL :
+				native_init_type(entry)
+			),
+		};
 	}
 
-	return NULL;
+	return (struct constructing){.type = NULL};
+}
+
+static PyTypeObject * native_init_type(PyTypeObject * const type) {
+	PY_OWNED(init_value, Py_XNewRef(dict_get_string(type->tp_dict, "__init__")));
+
+	if (init_value == NULL) {
+		PyErr_Clear();
+
+		return NULL;
+	}
+
+	return Py_IS_TYPE(init_value, &PyWrapperDescr_Type) ? PyDescr_TYPE(init_value) : NULL;
 }
 
 bool defines_own_init(StructType * const struct_class, PyObject * const namespace) {
@@ -254,12 +276,50 @@ static void test_an_exception_family_with_its_own_init_owns_the_construction(voi
 
 	TEST_ASSERT_EQUAL_PTR(
 		PyExc_OSError,
-		constructing_exception((PyTypeObject *) testing_entry(owners, "system_failure"))
+		constructing_type((PyTypeObject *) testing_entry(owners, "system_failure")).type
 	);
-	TEST_ASSERT_NULL(constructing_exception((PyTypeObject *) testing_entry(owners, "raised")));
-	TEST_ASSERT_NULL(constructing_exception((PyTypeObject *) testing_entry(owners, "plain")));
+	TEST_ASSERT_NULL(constructing_type((PyTypeObject *) testing_entry(owners, "raised")).type);
+	TEST_ASSERT_NULL(constructing_type((PyTypeObject *) testing_entry(owners, "plain")).type);
 	TEST_ASSERT_TRUE(((StructType *) testing_entry(owners, "system_failure"))->struct_family_owned);
 	TEST_ASSERT_FALSE(((StructType *) testing_entry(owners, "raised"))->struct_family_owned);
+
+	Py_DECREF(owners);
+}
+
+static void test_a_built_in_type_with_its_own_init_owns_the_construction(void) {
+	PyObject * const owners = testing_evaluate(owners_source);
+
+	TEST_ASSERT_EQUAL_PTR(
+		&PyDict_Type,
+		constructing_type((PyTypeObject *) testing_entry(owners, "keyed")).type
+	);
+	TEST_ASSERT_EQUAL_PTR(
+		testing_entry(owners, "deque"),
+		constructing_type((PyTypeObject *) testing_entry(owners, "queued")).type
+	);
+	TEST_ASSERT_NULL(
+		constructing_type((PyTypeObject *) testing_entry(owners, "authored_list")).type
+	);
+	TEST_ASSERT_FALSE(((StructType *) testing_entry(owners, "keyed"))->struct_family_owned);
+	TEST_ASSERT_FALSE(((StructType *) testing_entry(owners, "queued"))->struct_family_owned);
+
+	Py_DECREF(owners);
+}
+
+static void test_the_init_of_an_exception_assigned_to_another_class_owns_no_family(void) {
+	PyObject * const owners = testing_evaluate(owners_source);
+
+	TEST_ASSERT_EQUAL_PTR(
+		PyExc_OSError,
+		constructing_type((PyTypeObject *) testing_entry(owners, "foreign")).type
+	);
+	TEST_ASSERT_FALSE(((StructType *) testing_entry(owners, "foreign"))->struct_family_owned);
+	TEST_ASSERT_NOT_NULL(
+		constructing_type((PyTypeObject *) testing_entry(owners, "raised_broadly")).type
+	);
+	TEST_ASSERT_FALSE(
+		((StructType *) testing_entry(owners, "raised_broadly"))->struct_family_owned
+	);
 
 	Py_DECREF(owners);
 }
@@ -285,6 +345,8 @@ void init_owner_tests(void) {
 	RUN_TEST(test_a_protocol_init_placeholder_owns_nothing);
 	RUN_TEST(test_the_class_body_answers_while_the_type_is_built);
 	RUN_TEST(test_an_exception_family_with_its_own_init_owns_the_construction);
+	RUN_TEST(test_a_built_in_type_with_its_own_init_owns_the_construction);
+	RUN_TEST(test_the_init_of_an_exception_assigned_to_another_class_owns_no_family);
 #	if PY_VERSION_HEX >= 0x030B0000
 	RUN_TEST(test_a_group_family_is_found_in_the_mro);
 #	endif

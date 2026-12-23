@@ -69,6 +69,9 @@ class CoBase(Struct, Slotted, frozen=False):
 class Output(OrderedDict, Struct, frozen=False):
     a: int = 0
 
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
 
 class Refusing(Struct, frozen=False):
     x: int = 0
@@ -1223,17 +1226,29 @@ def test_copy_honors_a_hook_assigned_after_the_class_statement():
 class DictCoBase(dict, Struct, frozen=False):
     a: int = 0
 
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
 
 class SetCoBase(set, Struct, frozen=False):
     a: int = 0
+
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
 
 
 class ListCoBase(list, Struct, frozen=False):
     a: int = 0
 
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
 
 class OrderedCoBase(OrderedDict, Struct, frozen=False):
     a: int = 0
+
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
 
 
 def filled_builtin_co_bases() -> list[object]:
@@ -1281,6 +1296,9 @@ class NoReduceExWithReduce(Struct, frozen=False):
 class NoReduceExOverDict(dict, Struct, frozen=False):
     a: int = 0
     __reduce_ex__ = None
+
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
 
 
 class HiddenReduceEx(Struct, frozen=False):
@@ -1349,6 +1367,9 @@ def test_a_c_defined_co_base_refuses_duplication_like_a_stock_subclass():
     class BuilderCoBase(element_tree.TreeBuilder, Struct, frozen=False):
         a: int = 0
 
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
+
     class StockBuilder(element_tree.TreeBuilder):
         pass
 
@@ -1379,9 +1400,15 @@ class InitOrderedCoBase(OrderedDict, Struct):
 class RequiredSetCoBase(set, Struct):
     a: int
 
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
 
 class RequiredOrderedCoBase(OrderedDict, Struct):
     a: int
+
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
 
 
 class StockSlottedSet(set):
