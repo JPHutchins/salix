@@ -105,6 +105,7 @@ static PyObject * replace_with_init_vars(
 
 static bool replacing_can_run_user_code(StructType * const type) {
 	return (
+		allocating_collects ||
 		type->struct_own_init ||
 		type->struct_post_init != NULL ||
 		type->struct_init_var_count > 0 ||

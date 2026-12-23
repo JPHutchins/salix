@@ -138,6 +138,20 @@ def test_a_default_dict_changed_by_a_collection_is_copied_whole(change: str) -> 
     assert outcomes(f"default_dict_that_changes({change!r})") <= {"(30, 30)", "(0, 0)", "(5030, 5030)"}
 
 
+@starts_a_subprocess
+@pytest.mark.parametrize("how", ["replace", "fields", "to_dict"])
+def test_a_class_freed_by_a_collection_is_read_to_the_end(how: str) -> None:
+    names = [f"f{index}" for index in range(20)]
+
+    assert outcomes(f"instance_whose_class_is_freed({how!r})") == {
+        {
+            "replace": f"Point({', '.join(f'{name}={index}' for index, name in enumerate(names))})",
+            "fields": f"{names}",
+            "to_dict": f"{dict(zip(names, range(20), strict=True))}",
+        }[how]
+    }
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_reading_leaves_the_collector_as_it_was(enabled: bool) -> None:
     class Base:

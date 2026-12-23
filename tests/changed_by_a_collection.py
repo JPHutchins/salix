@@ -4,7 +4,8 @@ import sys
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
-from salix import Struct, from_mapping, replace, set_field
+import salix
+from salix import Struct, from_mapping, replace, set_field, to_dict
 
 FREE_TUPLE_SIZES = range(1, 21)
 MORE_THAN_A_FREE_TUPLE = [f"f{index}" for index in range(25)]
@@ -216,6 +217,28 @@ def default_dict_that_changes(change: str) -> Scenario:
         owner,
         default.clear if change == "clear" else lambda: default.update(GROWN),
         lambda built: (len(built.a), len([*built.a])),
+    )
+
+
+def instance_whose_class_is_freed(how: str) -> Scenario:
+    fields = [f"f{index}" for index in range(20)]
+    owners = [struct_class("Point", (Struct,), fields)]
+    later = struct_class("Point", (Struct,), fields)
+    source = owners[0](*range(20))
+    read: dict[str, Callable[[], object]] = {
+        "replace": lambda: replace(source, f0=0),
+        "fields": lambda: salix.fields(source),
+        "to_dict": lambda: to_dict(source),
+    }
+
+    def change() -> None:
+        object.__setattr__(source, "__class__", later)
+        owners.clear()
+
+    return Scenario(
+        read[how],
+        change,
+        lambda read: [field.name for field in read] if how == "fields" else read,
     )
 
 
