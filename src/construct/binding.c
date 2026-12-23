@@ -27,30 +27,82 @@ enum result write_slot(
 	return PyMember_SetOne((char *) self, &slot, value) == 0 ? RESULT_OK : RESULT_ERROR;
 }
 
+static bool same_text(PyObject * const left, PyObject * const right) {
+	return (
+		PyUnicode_GET_LENGTH(left) == PyUnicode_GET_LENGTH(right) &&
+		PyUnicode_KIND(left) == PyUnicode_KIND(right) &&
+		(
+			memcmp(
+				PyUnicode_DATA(left),
+				PyUnicode_DATA(right),
+				(size_t) (PyUnicode_GET_LENGTH(left) * PyUnicode_KIND(left))
+			) == 0
+		)
+	);
+}
+
+static struct field_lookup find_text(
+	PyObject * const names,
+	Py_ssize_t const count,
+	PyObject * const name
+) {
+	if (!PyUnicode_Check(name)) {
+		PyErr_SetString(PyExc_TypeError, "keywords must be strings");
+
+		return (struct field_lookup){.tag = FIELD_LOOKUP_ERROR};
+	}
+
+	Py_hash_t const hash = PyUnicode_Type.tp_hash(name);
+
+	if (hash == -1) {
+		return (struct field_lookup){.tag = FIELD_LOOKUP_ERROR};
+	}
+
+	for (Py_ssize_t i = 0; i < count; i += 1) {
+		PyObject * const field_name = PyTuple_GET_ITEM(names, i);
+
+		if (((PyASCIIObject const *) field_name)->hash == hash && same_text(field_name, name)) {
+			return (struct field_lookup){.tag = FIELD_LOOKUP_FOUND, .index = i};
+		}
+	}
+
+	return (struct field_lookup){.tag = FIELD_LOOKUP_MISSING};
+}
+
+static inline struct field_lookup find_identical(
+	PyObject * const names,
+	Py_ssize_t const count,
+	PyObject * const name
+) {
+	if (PyUnicode_Check(name) && PyUnicode_CHECK_INTERNED(name)) {
+		for (Py_ssize_t i = 0; i < count; i += 1) {
+			if (name == PyTuple_GET_ITEM(names, i)) {
+				return (struct field_lookup){.tag = FIELD_LOOKUP_FOUND, .index = i};
+			}
+		}
+	}
+
+	return (struct field_lookup){.tag = FIELD_LOOKUP_MISSING};
+}
+
 static struct field_lookup find_name(
 	PyObject * const names,
 	Py_ssize_t const count,
 	PyObject * const name
 ) {
-	for (Py_ssize_t i = 0; i < count; ++i) {
-		if (name == PyTuple_GET_ITEM(names, i)) {
-			return (struct field_lookup){.tag = FIELD_LOOKUP_FOUND, .index = i};
+	struct field_lookup const identical = find_identical(names, count, name);
+
+	return identical.tag == FIELD_LOOKUP_FOUND ? identical : find_text(names, count, name);
+}
+
+enum result hash_names(PyObject * const names) {
+	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(names); i += 1) {
+		if (PyUnicode_Type.tp_hash(PyTuple_GET_ITEM(names, i)) == -1) {
+			return RESULT_ERROR;
 		}
 	}
 
-	for (Py_ssize_t i = 0; i < count; ++i) {
-		int const compared = PyUnicode_Compare(name, PyTuple_GET_ITEM(names, i));
-
-		if (compared == 0) {
-			return (struct field_lookup){.tag = FIELD_LOOKUP_FOUND, .index = i};
-		}
-
-		if (compared == -1 && PyErr_Occurred()) {
-			return (struct field_lookup){.tag = FIELD_LOOKUP_ERROR};
-		}
-	}
-
-	return (struct field_lookup){.tag = FIELD_LOOKUP_MISSING};
+	return RESULT_OK;
 }
 
 struct field_lookup find_field(StructType const * const type, PyObject * const name) {
@@ -121,6 +173,24 @@ static enum result bind_init_var(
 	return RESULT_OK;
 }
 
+static inline enum result bind_field(
+	StructType const * const type,
+	PyObject * const self,
+	Py_ssize_t const index,
+	PyObject * const name,
+	PyObject * const value
+) {
+	PyObject * * const slot = struct_slot(type, self, index);
+
+	if (*slot != NULL) {
+		return refuse_multiple_values(type, name);
+	}
+
+	*slot = Py_NewRef(value);
+
+	return RESULT_OK;
+}
+
 enum result bind_parameter_named(
 	StructType const * const type,
 	PyObject * const self,
@@ -134,7 +204,7 @@ enum result bind_parameter_named(
 		case FIELD_LOOKUP_ERROR:
 			return RESULT_ERROR;
 		case FIELD_LOOKUP_FOUND:
-			return bind_named(type, self, name, value);
+			return bind_field(type, self, field.index, name, value);
 		case FIELD_LOOKUP_MISSING:
 			break;
 	}
@@ -384,7 +454,7 @@ enum result bind_keywords(
 	return RESULT_OK;
 }
 
-enum result bind_named(
+[[gnu::noinline]] static enum result bind_named_by_text(
 	StructType const * const type,
 	PyObject * const self,
 	PyObject * const name,
@@ -400,15 +470,22 @@ enum result bind_named(
 			break;
 	}
 
-	PyObject * * const slot = struct_slot(type, self, found.index);
+	return bind_field(type, self, found.index, name, value);
+}
 
-	if (*slot != NULL) {
-		return refuse_multiple_values(type, name);
-	}
+enum result bind_named(
+	StructType const * const type,
+	PyObject * const self,
+	PyObject * const name,
+	PyObject * const value
+) {
+	struct field_lookup const identical =
+		find_identical(type->struct_field_names, type->struct_field_count, name);
 
-	*slot = Py_NewRef(value);
-
-	return RESULT_OK;
+	return (
+		identical.tag != FIELD_LOOKUP_FOUND ? bind_named_by_text(type, self, name, value) :
+		bind_field(type, self, identical.index, name, value)
+	);
 }
 
 struct field_lookup named_field(StructType const * const type, PyObject * const name) {
@@ -468,6 +545,8 @@ enum result fill_defaults(
 
 #ifdef TESTING
 
+#	include "../fields.h"
+#	include "../meta/meta.h"
 #	include "../testing.h"
 
 static char const points_source[] = {
@@ -513,6 +592,85 @@ static void test_a_name_assembled_at_runtime_resolves_by_comparison(void) {
 	TEST_ASSERT_EQUAL_INT(0, found.index);
 
 	Py_DECREF(name);
+	Py_DECREF(instance);
+}
+
+static PyObject * unhashed_name(char const * const text) {
+	PyObject * const name = PyUnicode_FromString(text);
+
+	TEST_ASSERT_NOT_NULL(name);
+	TEST_ASSERT_EQUAL_INT64(-1, ((PyASCIIObject const *) name)->hash);
+
+	return name;
+}
+
+static void test_a_text_with_the_hash_of_a_field_is_not_that_field(void) {
+	struct {
+		char const * field_name;
+		char const * resembling;
+	} const cases[] = {
+		{.field_name = "alpha", .resembling = "alphb"},
+		{.field_name = "alpha", .resembling = "alphabet"},
+		{.field_name = "alpha", .resembling = "alp"},
+		{.field_name = "alpha", .resembling = "\u6c61\u6870\u0161\u0161\u0161"},
+		{.field_name = "\u540d\u524d", .resembling = "\u540d\u5b57"},
+	};
+
+	for (size_t i = 0; i < Py_ARRAY_LENGTH(cases); i += 1) {
+		PyObject * const names = Py_BuildValue("(s)", cases[i].field_name);
+		StructType const type = {.struct_field_names = names, .struct_field_count = 1};
+		PyObject * const same = unhashed_name(cases[i].field_name);
+		PyObject * const resembling = unhashed_name(cases[i].resembling);
+
+		TEST_ASSERT_EQUAL_INT(RESULT_OK, hash_names(names));
+		((PyASCIIObject *) resembling)->hash = PyObject_Hash(same);
+
+		TEST_ASSERT_EQUAL_INT(FIELD_LOOKUP_FOUND, find_field(&type, same).tag);
+		TEST_ASSERT_EQUAL_INT(FIELD_LOOKUP_MISSING, find_field(&type, resembling).tag);
+
+		Py_DECREF(resembling);
+		Py_DECREF(same);
+		Py_DECREF(names);
+	}
+}
+
+static void test_a_class_finds_the_names_it_was_given_without_a_hash(void) {
+	PyObject * const instance = testing_two_field_instance();
+	StructType * const type = struct_type_of(instance);
+	PyObject * const no_names = PyTuple_New(0);
+	struct field_plan plan = {
+		.all_names = Py_BuildValue("[NN]", unhashed_name("alpha"), unhashed_name("beta")),
+		.new_names = Py_BuildValue("[ss]", "alpha", "beta"),
+		.defaults = Py_NewRef(no_names),
+		.annotations = Py_NewRef(no_names),
+		.metadata = Py_NewRef(no_names),
+		.init_var_names = Py_BuildValue("(N)", unhashed_name("gamma")),
+		.init_var_defaults = Py_NewRef(no_names),
+		.init_var_annotations = Py_NewRef(no_names),
+		.declared_names = Py_NewRef(no_names),
+		.positional_count = 2,
+	};
+
+	Py_CLEAR(type->struct_field_names);
+	PyMem_Free(type->struct_slot_offsets);
+	PyMem_Free(type->struct_member_offsets);
+
+	TEST_ASSERT_EQUAL_INT(
+		RESULT_OK,
+		install_fields(type, NULL, &plan, type->struct_options, type->struct_resolves_body_eq)
+	);
+
+	PyObject * const beta = unhashed_name("beta");
+	PyObject * const gamma = unhashed_name("gamma");
+
+	TEST_ASSERT_EQUAL_INT(FIELD_LOOKUP_FOUND, find_field(type, beta).tag);
+	TEST_ASSERT_EQUAL_INT(1, find_field(type, beta).index);
+	TEST_ASSERT_EQUAL_INT(FIELD_LOOKUP_FOUND, find_init_var(type, gamma).tag);
+
+	Py_DECREF(gamma);
+	Py_DECREF(beta);
+	field_plan_clear(&plan);
+	Py_DECREF(no_names);
 	Py_DECREF(instance);
 }
 
@@ -976,6 +1134,8 @@ void construct_tests(void) {
 
 	RUN_TEST(test_an_interned_name_resolves_by_identity);
 	RUN_TEST(test_a_name_assembled_at_runtime_resolves_by_comparison);
+	RUN_TEST(test_a_text_with_the_hash_of_a_field_is_not_that_field);
+	RUN_TEST(test_a_class_finds_the_names_it_was_given_without_a_hash);
 	RUN_TEST(test_a_name_that_is_not_a_field_is_missing);
 	RUN_TEST(test_a_named_value_binds_an_unbound_field_once);
 	RUN_TEST(test_a_named_value_for_a_name_that_is_not_a_field_is_refused);

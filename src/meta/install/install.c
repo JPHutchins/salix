@@ -98,6 +98,15 @@ enum result install_fields(
 	}
 
 	Py_ssize_t const field_count = PyTuple_GET_SIZE(field_names);
+
+	for (Py_ssize_t i = 0; i < field_count; i += 1) {
+		PyUnicode_InternInPlace(&PyTuple_GET_ITEM(field_names, i));
+	}
+
+	if (hash_names(field_names) != RESULT_OK || hash_names(plan->init_var_names) != RESULT_OK) {
+		return RESULT_ERROR;
+	}
+
 	Py_ssize_t * const offsets =
 		resolve_slot_offsets(struct_class, base, field_names, plan->new_names);
 
