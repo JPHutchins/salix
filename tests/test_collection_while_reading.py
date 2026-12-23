@@ -73,6 +73,17 @@ def test_an_own_init_gets_what_a_dict_with_its_own_methods_stores() -> None:
     assert from_mapping(Point, Filtered(x=1, y=2)) == Point(1, 2)
 
 
+@starts_a_subprocess
+@pytest.mark.parametrize("how", ["built", "mapped", "replaced"])
+def test_the_args_of_an_exception_end_before_a_field_that_a_collection_deleted(
+    how: str,
+) -> None:
+    assert outcomes(f"exception_whose_fields_are_deleted({how!r})") <= {
+        "('a', 'b', 'c')",
+        "('a',)",
+    }
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_reading_leaves_the_collector_as_it_was(enabled: bool) -> None:
     class Base:

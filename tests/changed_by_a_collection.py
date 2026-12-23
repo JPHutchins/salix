@@ -3,7 +3,7 @@ import sys
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
-from salix import Struct, from_mapping, set_field
+from salix import Struct, from_mapping, replace, set_field
 
 FREE_TUPLE_SIZES = range(1, 21)
 MORE_THAN_A_FREE_TUPLE = [f"f{index}" for index in range(25)]
@@ -108,6 +108,18 @@ def dict_given_to_an_own_init(change: str, base: type = object) -> Scenario:
     )
 
 
+def exception_whose_fields_are_deleted(how: str) -> Scenario:
+    owner = struct_class("Many", (Exception, Struct), ["a", "b", "c"])
+    source = owner("a", "b", "c")
+    read: dict[str, Callable[[], BaseException]] = {
+        "built": lambda: owner(fresh("a"), fresh("b"), fresh("c")),
+        "mapped": lambda: from_mapping(owner, {name: fresh(name) for name in "abc"}),
+        "replaced": lambda: replace(source, a=fresh("a")),
+    }
+
+    return Scenario(read[how], without(owner, "b"), lambda built: built.args)
+
+
 def struct_class(name: str, bases: tuple[type, ...], fields: list[str], **body: object) -> Any:
     return type(Struct)(
         name,
@@ -127,6 +139,17 @@ def own_init(names: list[str]) -> Callable[..., None]:
             set_field(self, name, given.get(name, "absent"))
 
     return __init__
+
+
+def without(owner: type, *names: str) -> Callable[[], None]:
+    def change() -> None:
+        for found in gc.get_objects():
+            if type(found) is owner:
+                for name in names:
+                    if hasattr(found, name):
+                        delattr(found, name)
+
+    return change
 
 
 def fresh(text: str) -> str:

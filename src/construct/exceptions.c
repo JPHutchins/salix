@@ -339,7 +339,10 @@ enum result set_exception_args_from_fields(
 		return RESULT_OK;
 	}
 
-	Py_ssize_t const bound_count = bound_field_prefix(type, self, field_count);
+	Py_ssize_t const bound_count = (
+		allocating_collects ? field_count :
+		bound_field_prefix(type, self, field_count)
+	);
 	PY_MOVABLE(args, PyTuple_New(bound_count));
 
 	if (args == NULL) {
@@ -347,7 +350,15 @@ enum result set_exception_args_from_fields(
 	}
 
 	for (Py_ssize_t i = 0; i < bound_count; ++i) {
-		PyTuple_SET_ITEM(args, i, Py_NewRef(*struct_slot(type, self, i)));
+		PyObject * const value = *struct_slot(type, self, i);
+
+		if (allocating_collects && value == NULL) {
+			PY_MOVABLE(bound, PyTuple_GetSlice(args, 0, i));
+
+			return bound == NULL ? RESULT_ERROR : store_exception_args(self, py_move(&bound));
+		}
+
+		PyTuple_SET_ITEM(args, i, Py_NewRef(value));
 	}
 
 	return store_exception_args(self, py_move(&args));
