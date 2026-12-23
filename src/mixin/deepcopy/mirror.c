@@ -233,6 +233,7 @@ PyObject * deep_value(PyObject * const tables, PyObject * const memo, PyObject *
 		return deep_element(tables, memo, value, route);
 	}
 
+	PY_OWNED(held_list, Py_NewRef(value));
 	PY_MOVABLE(found, remembered(memo, value));
 
 	return found != NULL || PyErr_Occurred() ? py_move(&found) : deep_list(tables, memo, value);
