@@ -10,11 +10,13 @@ from salix import (
     Field,
     FrozenInstanceError,
     Struct,
+    count_by,
     field,
     fields,
     flat_tuple,
     from_mapping,
     getter,
+    group_by,
     reachable,
     replace,
     set_field,
@@ -308,6 +310,30 @@ def reachable_takes_items_of_a_protocol(roots: list[HasNeeds]) -> None:
         return item.needs
 
     assert_type(reachable(needs, roots), frozenset[HasNeeds])
+
+
+def group_by_keeps_the_types_of_the_key_and_the_items(
+    trees: list[Tree], colored: list[Colored], sizes: dict[str, int]
+) -> None:
+    name_of = getter(Tree, Tree.name)
+
+    assert_type(group_by(getter(Tree, Tree.name), trees), dict[str, tuple[Tree, ...]])
+    assert_type(group_by(lambda tree: tree.size, trees), dict[int, tuple[Tree, ...]])
+    assert_type(group_by(sizes.__getitem__, sizes), dict[int, tuple[str, ...]])
+    assert_type(group_by(sizes.get, sizes), dict[int | None, tuple[str, ...]])
+    assert_type(group_by(name_of, colored), dict[str, tuple[Colored, ...]])
+    assert_type(group_by(getter(Colored, Colored.name), colored), dict[str, tuple[Colored, ...]])
+    assert_type(partial(group_by, name_of)(trees), dict[str, tuple[Tree, ...]])
+
+
+def count_by_keeps_the_type_of_the_key(trees: list[Tree], colored: list[Colored], sizes: dict[str, int]) -> None:
+    name_of = getter(Tree, Tree.name)
+
+    assert_type(count_by(getter(Tree, Tree.name), trees), dict[str, int])
+    assert_type(count_by(lambda tree: tree.size, trees), dict[int, int])
+    assert_type(count_by(sizes.__getitem__, sizes), dict[int, int])
+    assert_type(count_by(name_of, colored), dict[str, int])
+    assert_type(partial(count_by, name_of)(trees), dict[str, int])
 
 
 def the_frozen_refusal_is_an_attribute_error() -> None:

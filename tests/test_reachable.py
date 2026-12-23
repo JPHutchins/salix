@@ -7,6 +7,14 @@ from functools import partial
 from typing import TypeVar
 
 import pytest
+from hostile import (
+    ITERABLES,
+    Disruptive,
+    FailsToCompare,
+    FailsToHash,
+    holders,
+    outcome,
+)
 
 from salix import Struct, getter, reachable, set_field
 
@@ -22,25 +30,6 @@ class Other(Struct):
     children: object = ()
 
 
-class Interrupted(BaseException):
-    pass
-
-
-class Sequence:
-    def __init__(self, *values: object) -> None:
-        self.values = values
-
-    def __getitem__(self, index: int) -> object:
-        return self.values[index]
-
-
-class DerivedTuple(tuple[object, ...]):
-    __slots__ = ()
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(("derived",))
-
-
 class DerivedSet(set[object]):
     def __iter__(self) -> Iterator[object]:
         return iter(("derived",))
@@ -49,49 +38,6 @@ class DerivedSet(set[object]):
 class DerivedFrozenset(frozenset[object]):
     def __iter__(self) -> Iterator[object]:
         return iter(("derived",))
-
-
-class StopsInIter:
-    def __iter__(self) -> Iterator[object]:
-        raise StopIteration("from __iter__")
-
-
-class FailsInNext:
-    def __init__(self, error: BaseException) -> None:
-        self.error = error
-        self.left = 2
-
-    def __iter__(self) -> "FailsInNext":
-        return self
-
-    def __next__(self) -> int:
-        if self.left == 0:
-            raise self.error
-
-        self.left -= 1
-
-        return self.left
-
-
-class RefusesALengthHint:
-    def __iter__(self) -> Iterator[int]:
-        return iter((1, 2))
-
-    def __length_hint__(self) -> int:
-        raise RuntimeError("the length hint was asked for")
-
-
-class FailsToHash:
-    def __hash__(self) -> int:
-        raise ValueError("the hash fails")
-
-
-class FailsToCompare:
-    def __hash__(self) -> int:
-        return hash("root")
-
-    def __eq__(self, other: object) -> bool:
-        raise ValueError("the comparison fails")
 
 
 def finds_one_then_fails() -> Iterator[object]:
@@ -115,36 +61,13 @@ def expected(
     return frozenset(seen)
 
 
-def outcome(run: Callable[[], T]) -> T | tuple[type[BaseException], str]:
-    try:
-        return run()
-    except BaseException as error:  # noqa: BLE001
-        return type(error), str(error)
-
-
-FOUND = {
-    "empty": lambda: (),
-    "a tuple": lambda: (1, 2),
+FOUND = ITERABLES | {
     "a tuple with equal items": lambda: (1, True, 1.0, "root"),
-    "a list": lambda: [1, 2],
-    "a set": lambda: {1, 2},
-    "a string": lambda: "ab",
-    "a dict": lambda: {"a": 1},
-    "a generator": lambda: (value for value in (1, 2)),
-    "a sequence": lambda: Sequence(1, 2),
-    "a derived tuple": lambda: DerivedTuple((1, 2)),
-    "no length hint": RefusesALengthHint,
-    "not iterable": lambda: 3,
-    "None": lambda: None,
     "unhashable in a tuple": lambda: (1, [], 2),
     "unhashable in a list": lambda: [1, [], 2],
     "an unhashable item before an error": finds_one_then_fails,
     "an error from __hash__": lambda: (1, FailsToHash()),
-    "an error from __eq__": lambda: (1, FailsToCompare()),
-    "StopIteration from __iter__": StopsInIter,
-    "StopIteration from __next__": lambda: FailsInNext(StopIteration("ends")),
-    "an error from __next__": lambda: FailsInNext(ValueError("fails")),
-    "an interrupt from __next__": lambda: FailsInNext(Interrupted("stops")),
+    "an error from __eq__": lambda: (1, FailsToCompare("root")),
 }
 
 
@@ -351,22 +274,6 @@ def test_a_list_may_change_while_it_is_read() -> None:
     assert indices_found_by(reachable) == indices_found_by(expected) == [0, 1, 4]
 
 
-class Disruptive:
-    def __init__(self, index: int, disrupt: Callable[["Disruptive"], None]) -> None:
-        self.index = index
-        self.disrupt = disrupt
-
-    def __hash__(self) -> int:
-        self.disrupt(self)
-
-        return 0
-
-    def __eq__(self, other: object) -> bool:
-        self.disrupt(self)
-
-        return isinstance(other, Disruptive) and self.index == other.index
-
-
 def test_the_hash_and_the_comparison_of_an_item_may_change_everything() -> None:
     found: list[Disruptive] = []
     disrupted: list[int] = []
@@ -409,10 +316,6 @@ def test_a_finalizer_may_change_everything_in_the_middle() -> None:
     assert reached_by_finalizers == [frozenset({1, 2})] * 50
 
 
-def private_sets(item: object) -> list[set[object]]:
-    return [holder for holder in gc.get_referrers(item) if type(holder) is set]
-
-
 def test_the_iterator_may_drop_the_items_that_wait() -> None:
     walked: list[int] = []
     released: list[int] = []
@@ -433,7 +336,7 @@ def test_the_iterator_may_drop_the_items_that_wait() -> None:
 
                 yield found
 
-            for private in private_sets(found):
+            for private in holders(found, set):
                 private.clear()
 
             del found
@@ -461,7 +364,7 @@ def test_the_private_set_may_be_emptied_in_the_middle(read: str) -> None:
             self.item = item
 
         def __iter__(self) -> Iterator[Item]:
-            for private in private_sets(self.item):
+            for private in holders(self.item, set):
                 private.clear()
 
             self.item = None
@@ -494,7 +397,7 @@ def test_the_private_set_may_be_emptied_by_the_hash_of_the_item_that_is_looked_u
             self.emptying = emptying
 
         def __hash__(self) -> int:
-            for private in private_sets(self) if self.emptying else ():
+            for private in holders(self, set) if self.emptying else ():
                 private.clear()
 
             return self.index

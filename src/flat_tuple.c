@@ -1,15 +1,19 @@
 #include "flat_tuple.h"
 
-#include <stdbool.h>
-
 #include "arguments.h"
 #include "buffer.h"
 #include "getter.h"
 #include "owned.h"
 #include "result.h"
+#include "visit.h"
+
+struct joining {
+	PyObject * pieces;
+	struct buffer * flat;
+};
 
 static PyObject * flat_tuple(PyObject * pieces, PyObject * items);
-static bool append_next_pieces(struct buffer * flat, PyObject * pieces, PyObject * iterator);
+static enum result append_pieces(void * joining, PyObject * item);
 
 PyObject * Struct_flat_tuple(
 	PyObject * const module,
@@ -24,28 +28,20 @@ PyObject * Struct_flat_tuple(
 
 static PyObject * flat_tuple(PyObject * const pieces, PyObject * const items) {
 	PY_OWNED(held_pieces, Py_NewRef(pieces));
-	PY_OWNED(iterator, PyObject_GetIter(items));
 	BUFFER_OWNED(flat);
+	struct joining joining = {.pieces = held_pieces, .flat = &flat};
 
-	if (iterator == NULL) {
-		return NULL;
-	}
-
-	while (append_next_pieces(&flat, held_pieces, iterator)) {
-	}
-
-	return PyErr_Occurred() == NULL ? buffer_into_tuple(&flat) : NULL;
+	return (
+		visit_iterable(items, append_pieces, &joining) == RESULT_OK ? buffer_into_tuple(&flat) :
+		NULL
+	);
 }
 
-static bool append_next_pieces(
-	struct buffer * const flat,
-	PyObject * const pieces,
-	PyObject * const iterator
-) {
-	PY_OWNED(item, PyIter_Next(iterator));
-	PY_OWNED(next, item != NULL ? read_or_call(pieces, item) : NULL);
+static enum result append_pieces(void * const context, PyObject * const item) {
+	struct joining const * const joining = context;
+	PY_OWNED(next, read_or_call(joining->pieces, item));
 
-	return next != NULL && buffer_extend(flat, next) == RESULT_OK;
+	return next != NULL ? buffer_extend(joining->flat, next) : RESULT_ERROR;
 }
 
 #ifdef TESTING

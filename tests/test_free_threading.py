@@ -8,9 +8,11 @@ import pytest
 
 from salix import (
     Struct,
+    count_by,
     fields,
     flat_tuple,
     getter,
+    group_by,
     reachable,
     replace,
     set_field,
@@ -629,6 +631,67 @@ def test_reachable_is_safe_while_another_thread_changes_the_roots_and_the_succes
     def read():
         for _ in range(ITERATIONS):
             assert all(type(item) is tuple for item in reachable(lambda _: found, found))
+
+    run_in_roles((write, read))
+
+
+def test_group_by_is_safe_while_another_thread_writes_the_fields() -> None:
+    class Shared(Struct, frozen=False, eq=False):
+        key: object = None
+
+    items = tuple(Shared() for _ in range(3))
+    read_key = getter(Shared, Shared.key)
+
+    def write() -> None:
+        for i in range(ITERATIONS):
+            for item in items:
+                item.key = (i % 3, object)
+
+    def read() -> None:
+        for _ in range(ITERATIONS):
+            grouped = group_by(read_key, items)
+
+            assert all(key is None or key[1] is object for key in grouped)
+            assert sorted(map(id, (item for group in grouped.values() for item in group))) == sorted(map(id, items))
+
+    run_in_roles((write, read))
+
+
+def test_group_by_is_safe_while_another_thread_changes_the_items() -> None:
+    items: list[tuple[int]] = []
+
+    def write() -> None:
+        for i in range(ITERATIONS):
+            items.append((i % 3,))
+            items.append((i % 3,))
+            items.clear()
+
+    def read() -> None:
+        for _ in range(ITERATIONS):
+            for key, group in group_by(lambda item: item[0], items).items():
+                assert all(item == (key,) for item in group)
+
+    run_in_roles((write, read))
+
+
+def test_count_by_is_safe_while_another_thread_writes_the_fields() -> None:
+    class Shared(Struct, frozen=False, eq=False):
+        key: object = None
+
+    items = tuple(Shared() for _ in range(6))
+    read_key = getter(Shared, Shared.key)
+
+    def write() -> None:
+        for i in range(ITERATIONS):
+            for item in items:
+                item.key = (i % 3, object)
+
+    def read() -> None:
+        for _ in range(ITERATIONS):
+            counted = count_by(read_key, items)
+
+            assert all(key is None or key[1] is object for key in counted)
+            assert sum(counted.values()) == len(items)
 
     run_in_roles((write, read))
 

@@ -27,11 +27,13 @@ int main(void) {
 	comparison_tests();
 	construct_tests();
 	copy_tests();
+	count_by_tests();
 	deepcopy_tests();
 	exceptions_tests();
 	fields_tests();
 	flat_tuple_tests();
 	forms_tests();
+	group_by_tests();
 	handoff_tests();
 	hash_tests();
 	init_owner_tests();

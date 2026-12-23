@@ -9,9 +9,11 @@
 #define SALIX_STRINGIZE(version) SALIX_STRINGIZE_INNER(version)
 
 #include "construct.h"
+#include "count_by.h"
 #include "fields.h"
 #include "flat_tuple.h"
 #include "getter.h"
+#include "group_by.h"
 #include "introspection.h"
 #include "meta/settle/settle.h"
 #include "meta.h"
@@ -95,6 +97,18 @@ static PyMethodDef struct_functions[] = {
 		.ml_meth = (PyCFunction)(void (*)(void)) Struct_reachable,
 		.ml_flags = METH_FASTCALL,
 		.ml_doc = "reachable(successors, roots) -- the roots and everything that successors lead to.",
+	},
+	{
+		.ml_name = "group_by",
+		.ml_meth = (PyCFunction)(void (*)(void)) Struct_group_by,
+		.ml_flags = METH_FASTCALL,
+		.ml_doc = "group_by(key, items) -- the items that share a key, in a tuple for each key.",
+	},
+	{
+		.ml_name = "count_by",
+		.ml_meth = (PyCFunction)(void (*)(void)) Struct_count_by,
+		.ml_flags = METH_FASTCALL,
+		.ml_doc = "count_by(key, items) -- how many items share a key, for each key.",
 	},
 	{.ml_name = NULL},
 };

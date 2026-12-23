@@ -5,6 +5,14 @@ from functools import partial
 from operator import itemgetter
 
 import pytest
+from hostile import (
+    ITERABLES,
+    FailsInNext,
+    Interrupted,
+    StopsInIter,
+    outcome,
+    yields_then_fails,
+)
 
 from salix import Struct, flat_tuple, getter, set_field
 
@@ -18,101 +26,16 @@ class Other(Struct):
     children: object = ()
 
 
-class Interrupted(BaseException):
-    pass
-
-
-class Sequence:
-    def __init__(self, *values):
-        self.values = values
-
-    def __getitem__(self, index):
-        return self.values[index]
-
-
-class RefusesALengthHint:
-    def __iter__(self):
-        return iter((1, 2))
-
-    def __length_hint__(self):
-        raise RuntimeError("the length hint was asked for")
-
-
-class DerivedTuple(tuple):
-    __slots__ = ()
-
-    def __iter__(self):
-        return iter(("derived",))
-
-
-class DerivedList(list):
-    def __iter__(self):
-        return iter(("derived",))
-
-
-class StopsInIter:
-    def __iter__(self):
-        raise StopIteration("from __iter__")
-
-
-class FailsInNext:
-    def __init__(self, error):
-        self.error = error
-        self.left = 2
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        if self.left == 0:
-            raise self.error
-
-        self.left -= 1
-
-        return self.left
-
-
 class FailsAfresh:
     def __iter__(self):
         return yields_then_fails()
-
-
-def yields_then_fails():
-    yield 1
-    raise KeyError("from a generator")
 
 
 def expected(pieces, items):
     return tuple([value for item in items for value in pieces(item)])
 
 
-def outcome(run):
-    try:
-        return run()
-    except BaseException as error:  # noqa: BLE001
-        return type(error), str(error)
-
-
-PIECES = {
-    "empty": lambda: (),
-    "a tuple": lambda: (1, 2),
-    "a list": lambda: [1, 2],
-    "a string": lambda: "ab",
-    "a dict": lambda: {"a": 1},
-    "a generator": lambda: (value for value in (1, 2)),
-    "a sequence": lambda: Sequence(1, 2),
-    "a derived tuple": lambda: DerivedTuple((1, 2)),
-    "a derived list": lambda: DerivedList((1, 2)),
-    "nested": lambda: ((1, 2), [3]),
-    "no length hint": RefusesALengthHint,
-    "not iterable": lambda: 3,
-    "None": lambda: None,
-    "StopIteration from __iter__": StopsInIter,
-    "StopIteration from __next__": lambda: FailsInNext(StopIteration("ends")),
-    "an error from __next__": lambda: FailsInNext(ValueError("fails")),
-    "an interrupt from __next__": lambda: FailsInNext(Interrupted("stops")),
-    "an error from a generator": yields_then_fails,
-}
+PIECES = ITERABLES | {"nested": lambda: ((1, 2), [3])}
 
 
 @pytest.mark.parametrize("piece", PIECES.values(), ids=PIECES.keys())
