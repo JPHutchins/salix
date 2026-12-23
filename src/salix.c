@@ -20,6 +20,7 @@
 #include "mixin.h"
 #include "mixin/mixin.h"
 #include "owned.h"
+#include "preorder.h"
 #include "reachable.h"
 #include "result.h"
 #include "types.h"
@@ -108,6 +109,12 @@ static PyMethodDef struct_functions[] = {
 		.ml_meth = (PyCFunction)(void (*)(void)) Struct_count_by,
 		.ml_flags = METH_FASTCALL,
 		.ml_doc = "count_by(key, items) -- how many items share a key, for each key.",
+	},
+	{
+		.ml_name = "preorder",
+		.ml_meth = (PyCFunction)(void (*)(void)) Struct_preorder,
+		.ml_flags = METH_FASTCALL,
+		.ml_doc = "preorder(children, root) -- walk a tree lazily, each item before its children.",
 	},
 	{.ml_name = NULL},
 };
@@ -254,6 +261,7 @@ static int struct_exec(PyObject * const module) {
 		field_specifier_install() != RESULT_OK ||
 		getter_install(module) != RESULT_OK ||
 		replace_cache_fill(state) != RESULT_OK ||
+		preorder_install() != RESULT_OK ||
 		add_frozen_instance_error(module, state) != RESULT_OK
 	) {
 		return RESULT_ERROR;

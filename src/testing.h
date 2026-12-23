@@ -37,6 +37,7 @@ void mixin_tests(void);
 void mro_tests(void);
 void options_tests(void);
 void owned_tests(void);
+void preorder_tests(void);
 void reachable_tests(void);
 void replace_tests(void);
 void repr_tests(void);

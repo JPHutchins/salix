@@ -10,6 +10,7 @@ from salix import (
     flat_tuple,
     getter,
     group_by,
+    preorder,
     reachable,
     replace,
     set_field,
@@ -280,6 +281,30 @@ def reachable_refuses_roots_that_are_not_iterable(calls: dict[str, tuple[str, ..
 
 def reachable_takes_no_keywords(calls: dict[str, tuple[str, ...]]) -> None:
     reachable(successors=calls.__getitem__, roots=())  # type: ignore[call-arg]
+
+
+def preorder_refuses_a_function_whose_result_is_not_iterable() -> None:
+    preorder(getter(Point, Point.x), Point(1, "two"))  # type: ignore[arg-type]
+
+
+def preorder_refuses_a_function_that_finds_another_type() -> None:
+    preorder(getter(Point, Point.y), Point(1, "two"))  # type: ignore[arg-type]
+
+
+def preorder_refuses_a_function_that_may_return_none(calls: dict[str, tuple[str, ...]]) -> None:
+    preorder(calls.get, "main")  # type: ignore[arg-type]
+
+
+def preorder_refuses_a_root_of_another_type(calls: dict[str, tuple[str, ...]]) -> None:
+    preorder(calls.__getitem__, 1)  # type: ignore[arg-type]
+
+
+def preorder_takes_no_keywords(calls: dict[str, tuple[str, ...]]) -> None:
+    preorder(children=calls.__getitem__, root="main")  # type: ignore[call-arg]
+
+
+def preorder_returns_only_an_iterator(calls: dict[str, tuple[str, ...]]) -> None:
+    preorder(calls.__getitem__, "main").close()  # type: ignore[attr-defined]
 
 
 def group_by_refuses_the_getter_of_another_struct() -> None:

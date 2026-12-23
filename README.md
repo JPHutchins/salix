@@ -334,6 +334,25 @@ assert group_by(getter(Call, Call.caller), calls) == {"main": (calls[0], calls[2
 assert count_by(getter(Call, Call.caller), calls) == {"main": 2, "read": 1}
 ```
 
+`preorder()` walks a tree lazily, each item before its children, however deep
+the tree is. Give it a getter where you can: with another function, a loop
+written by hand can be faster on a wide tree. A cycle makes the walk endless,
+and `reachable()` is the function for that:
+
+```python
+from salix import Struct, getter, preorder
+
+
+class Folder(Struct):
+    name: str
+    folders: tuple["Folder", ...] = ()
+
+
+root = Folder("root", (Folder("home", (Folder("june"),)), Folder("tmp")))
+
+assert [folder.name for folder in preorder(getter(Folder, Folder.folders), root)] == ["root", "home", "june", "tmp"]
+```
+
 A getter has the type `Getter[owner, value]`. Unlike a function, it
 is not bound as a method when it is a class attribute:
 

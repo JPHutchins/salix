@@ -4,7 +4,8 @@ import sys
 import sysconfig
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from itertools import islice
 
 import pytest
 
@@ -15,6 +16,7 @@ from salix import (
     flat_tuple,
     getter,
     group_by,
+    preorder,
     reachable,
     replace,
     set_field,
@@ -29,6 +31,7 @@ THREADS = 8
 ITERATIONS = 20_000
 SECONDS_FOR_ONE_WRITE = 10
 SECONDS_OF_COMPARING = 3
+SECONDS_FOR_ONE_WALK = 60
 
 
 class Point(Struct):
@@ -726,6 +729,70 @@ def test_count_by_is_safe_while_another_thread_writes_the_fields() -> None:
             assert sum(counted.values()) == len(items)
 
     run_in_roles((write, read))
+
+
+def test_preorder_is_safe_while_another_thread_writes_the_fields() -> None:
+    class Shared(Struct, frozen=False, eq=False):
+        children: object = ()
+
+    root, middle = Shared(), Shared()
+    read_children = getter(Shared, Shared.children)
+
+    def write() -> None:
+        for _ in range(ITERATIONS):
+            root.children = (Shared(), middle)
+            middle.children = [Shared(), Shared()]
+            root.children = [middle]
+
+    def read() -> None:
+        for _ in range(ITERATIONS):
+            assert all(type(item) is Shared for item in islice(preorder(read_children, root), 1_000))
+
+    run_in_roles((write, read))
+
+
+def test_preorder_is_safe_while_another_thread_changes_the_children() -> None:
+    children: list[tuple[int]] = []
+
+    def write() -> None:
+        for i in range(ITERATIONS):
+            children.append((i,))
+            children.append((i,))
+            children.clear()
+
+    def read() -> None:
+        for _ in range(ITERATIONS):
+            assert all(type(item) is tuple for item in islice(preorder(lambda item: () if item else children, ()), 1_000))
+
+    run_in_roles((write, read))
+
+
+@pytest.mark.parametrize("container", [tuple, list, iter])
+def test_threads_that_share_a_walk_get_every_item_once(container: Callable[[range], Iterable[int]]) -> None:
+    def children(item: int) -> Iterable[int]:
+        return container(range(item * 8 + 1, item * 8 + 9)) if item < 585 else ()
+
+    def found_by_every_thread() -> list[int]:
+        walk = preorder(children, 0)
+        found: list[int] = []
+        deadline = time.monotonic() + SECONDS_FOR_ONE_WALK
+
+        def take() -> None:
+            while len(found) <= 4_681:
+                try:
+                    found.append(next(walk))
+                except ValueError as refusal:
+                    assert str(refusal) == "preorder already executing"
+                    assert time.monotonic() < deadline, f"the walk took more than {SECONDS_FOR_ONE_WALK} seconds"
+                except StopIteration:
+                    return
+
+        run_on_every_thread(take)
+
+        return found
+
+    for _ in range(20):
+        assert sorted(found_by_every_thread()) == list(range(4_681))
 
 
 CLASSES_CREATED = 2_000
