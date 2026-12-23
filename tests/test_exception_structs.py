@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import pytest
 
-from salix import Struct, replace, set_field
+from salix import Struct, from_mapping, replace, set_field
 
 
 class MessageError(Exception, Struct, frozen=True):
@@ -685,6 +685,38 @@ def test_an_exception_group_struct_constructs_through_the_alloc_fallback():
 def test_the_fallback_group_message_mirrors_the_supplied_value():
     assert str(EG(5)) == "5 (0 sub-exception)"
     assert str(EG(x=5)) == "5 (0 sub-exception)"
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
+@pytest.mark.parametrize(("positional_count", "keywords"), CALLS)
+def test_a_group_without_a_message_field_takes_its_message_from_the_first_of_its_args(
+    positional_count: int, keywords: tuple[str, ...]
+) -> None:
+    class Grouped(ExceptionGroup, Struct):
+        first: object = "first default"
+        second: object = "second default"
+        third: object = "third default"
+
+    values = {"first": "first given", "second": [ValueError()], "third": "third given"}
+    given = {name: values[name] for name in (*FIELD_NAMES[:positional_count], *keywords)}
+    message = given.get("first", "")
+    group = Grouped(
+        *(given[name] for name in FIELD_NAMES[:positional_count]),
+        **{name: given[name] for name in keywords},
+    )
+
+    assert group.message == message
+    assert group.args == leading(FIELD_NAMES, given)
+    assert from_mapping(Grouped, given).message == message
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
+def test_a_group_with_only_a_later_members_field_keeps_its_message_from_the_position() -> None:
+    members = [ValueError()]
+
+    assert PrefixedExceptions(members).message == str(members)
+    assert PrefixedExceptions(exceptions=members).message == ""
+    assert PrefixedExceptions(exceptions=members, flag=True).message == "True"
 
 
 if sys.version_info >= (3, 11):

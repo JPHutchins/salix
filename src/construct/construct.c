@@ -304,6 +304,13 @@ PyObject * Struct_vectorcall(
 		return NULL;
 	}
 
+	Py_ssize_t const explicit_count =
+		explicit_field_prefix(type, positional_count, keyword_names, 0);
+
+	if (explicit_count < 0) {
+		return NULL;
+	}
+
 #if PY_VERSION_HEX >= 0x030B0000
 	if (type->struct_group_family && ((PyBaseExceptionGroupObject *) self)->msg == NULL) {
 		PY_MOVABLE(group_msg_fallback, NULL);
@@ -311,9 +318,7 @@ PyObject * Struct_vectorcall(
 		if (type->struct_message_index < 0) {
 			group_msg_fallback = (
 				positional_count > 0 ? PyObject_Str(arguments[0]) :
-				keyword_names != NULL && PyTuple_GET_SIZE(
-					keyword_names
-				) > 0 ? PyObject_Str(arguments[positional_count]) :
+				explicit_count > 0 ? PyObject_Str(*struct_slot(type, self, 0)) :
 				PyUnicode_FromString("")
 			);
 		}
@@ -328,13 +333,6 @@ PyObject * Struct_vectorcall(
 		}
 	}
 #endif
-
-	Py_ssize_t const explicit_count =
-		explicit_field_prefix(type, positional_count, keyword_names, 0);
-
-	if (explicit_count < 0) {
-		return NULL;
-	}
 
 	if (run_post_init(type, self) != RESULT_OK) {
 		return NULL;
