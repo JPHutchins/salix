@@ -2,6 +2,7 @@ import sys
 from dataclasses import KW_ONLY, InitVar, dataclass
 
 from salix import (
+    Getter,
     Struct,
     count_by,
     field,
@@ -218,6 +219,31 @@ def getter_takes_no_keywords() -> None:
 
 def a_getter_refuses_an_item_of_another_class() -> None:
     getter(Point, Point.x)(Mutable(1))  # type: ignore[arg-type]
+
+
+def a_getter_refuses_the_type_of_another_field(read: Getter[Point, int]) -> Getter[Point, str]:
+    return read  # type: ignore[return-value]
+
+
+class Point3D(Point):
+    z: str
+
+
+def a_getter_of_a_subclass_is_not_a_getter_of_its_base(read: Getter[Point3D, str]) -> Getter[Point, str]:
+    return read  # type: ignore[return-value]
+
+
+def the_owner_of_a_getter_is_a_struct(read: Getter[int, int]) -> None:  # type: ignore[type-var]
+    pass
+
+
+def only_getter_makes_a_getter() -> None:
+    Getter[Point, int]()  # type: ignore[misc]
+
+
+def a_getter_is_not_subclassed() -> None:
+    class Derived(Getter[Point, int]):  # type: ignore[misc]
+        pass
 
 
 def flat_tuple_refuses_a_function_whose_result_is_not_iterable() -> None:

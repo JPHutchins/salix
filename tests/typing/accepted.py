@@ -1,6 +1,6 @@
 from collections.abc import Callable, Iterator
 from dataclasses import KW_ONLY, InitVar
-from functools import partial
+from functools import cached_property, partial
 from typing import Any, ClassVar, Generic, Literal, Protocol, TypeVar
 
 from typing_extensions import assert_type
@@ -9,6 +9,7 @@ from salix import (
     MISSING,
     Field,
     FrozenInstanceError,
+    Getter,
     Struct,
     count_by,
     field,
@@ -253,18 +254,76 @@ def fields_reads_records_from_a_class_or_an_instance() -> None:
     assert_type(fields(Point)[0].default is MISSING, bool)
 
 
-def a_getter_is_a_function_from_the_owner_to_the_type_of_the_field() -> None:
-    assert_type(getter(Tree, Tree.name), Callable[[Tree], str])
-    assert_type(getter(Tree, Tree.children), Callable[[Tree], tuple[Tree, ...]])
-    assert_type(getter(Tree, Tree.size), Callable[[Tree], int])
-    assert_type(getter(Colored, Colored.name), Callable[[Colored], str])
-    assert_type(getter(Colored, Tree.name), Callable[[Colored], str])
-    assert_type(getter(OkInteger, OkInteger.value), Callable[[OkInteger], int])
+def a_getter_has_the_types_of_the_owner_and_the_field() -> None:
+    assert_type(getter(Tree, Tree.name), Getter[Tree, str])
+    assert_type(getter(Tree, Tree.children), Getter[Tree, tuple[Tree, ...]])
+    assert_type(getter(Tree, Tree.size), Getter[Tree, int])
+    assert_type(getter(Colored, Colored.name), Getter[Colored, str])
+    assert_type(getter(Colored, Tree.name), Getter[Colored, str])
+    assert_type(getter(OkInteger, OkInteger.value), Getter[OkInteger, int])
 
 
 def a_getter_is_a_sort_key() -> None:
     assert_type(sorted([Tree("a")], key=getter(Tree, Tree.name)), list[Tree])
     assert_type(max([Tree("a")], key=getter(Tree, Tree.size)), Tree)
+
+
+class ByName:
+    inferred = getter(Tree, Tree.name)
+    declared: Getter[Tree, str] = getter(Tree, Tree.name)
+    constant: ClassVar[Getter[Tree, str]] = getter(Tree, Tree.name)
+
+
+class Column(Struct):
+    key: Getter[Tree, str] = getter(Tree, Tree.name)
+
+
+def a_getter_is_called_through_a_class_attribute(tree: Tree) -> None:
+    assert_type(ByName.inferred(tree), str)
+    assert_type(ByName().inferred(tree), str)
+    assert_type(ByName().declared(tree), str)
+    assert_type(ByName().constant(tree), str)
+    assert_type(Column().key(tree), str)
+    assert_type(sorted([tree], key=ByName().inferred), list[Tree])
+    assert_type(sorted([tree], key=ByName().constant), list[Tree])
+
+
+def a_getter_reads_a_subclass_and_returns_a_wider_type(name_of: Getter[Tree, str]) -> Getter[Colored, object]:
+    return name_of
+
+
+def a_getter_stands_in_for_a_function(tree: Tree, replaced: bool) -> None:
+    def shout(tree: Tree) -> str:
+        return tree.name.upper()
+
+    def read(functions: list[Callable[[Tree], str]]) -> list[str]:
+        return [function(tree) for function in functions]
+
+    def look_up(functions: dict[str, Callable[[Tree], str]]) -> str:
+        return functions["name"](tree)
+
+    function: Callable[[Tree], str] = getter(Tree, Tree.name)
+    either = getter(Tree, Tree.name)
+    listed = [getter(Tree, Tree.name)]
+    named = {"name": getter(Tree, Tree.name)}
+
+    if replaced:
+        either = shout
+
+    listed.append(shout)
+    named["shout"] = shout
+
+    assert_type(function(tree), str)
+    assert_type(either(tree), str)
+    assert_type(read(listed), list[str])
+    assert_type(look_up(named), str)
+
+
+def a_getter_computes_a_cached_property() -> None:
+    class Cached:
+        name = cached_property(getter(Tree, Tree.name))
+
+    assert_type(Cached().name, str)
 
 
 def flat_tuple_joins_what_the_function_returns() -> None:

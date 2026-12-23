@@ -7,11 +7,12 @@ import weakref
 from collections.abc import Callable
 from functools import cached_property
 from operator import attrgetter
-from typing import Generic, TypeVar
+from types import new_class
+from typing import ClassVar, Generic, TypeVar, get_args, get_origin, get_type_hints
 
 import pytest
 
-from salix import Struct, field, getter, set_field
+from salix import Getter, Struct, field, getter, set_field
 
 T = TypeVar("T")
 
@@ -280,6 +281,43 @@ def test_only_getter_makes_a_getter():
 
     with pytest.raises(TypeError):
         type("Derived", (made,), {})
+
+
+def test_the_type_of_a_getter_is_public() -> None:
+    assert type(getter(Node, Node.name)) is Getter
+    assert isinstance(getter(Node, Node.name), Getter)
+    assert not isinstance(attrgetter("name"), Getter)
+
+
+def test_the_type_keeps_its_own_names() -> None:
+    assert (Getter.__module__, Getter.__name__, Getter.__qualname__) == ("salix", "Getter", "Getter")
+    assert pickle.loads(pickle.dumps(Getter)) is Getter
+
+
+def test_the_type_takes_the_owner_and_the_value() -> None:
+    assert get_origin(Getter[Node, str]) is Getter
+    assert get_args(Getter[Node, str]) == (Node, str)
+    assert Getter[Node, T][str] == Getter[Node, str]
+
+
+def test_a_subscripted_getter_makes_no_getter() -> None:
+    with pytest.raises(TypeError):
+        Getter[Node, str](Node, Node.name)
+
+    with pytest.raises(TypeError):
+        new_class("Derived", (Getter[Node, str],))
+
+
+class Table(Struct):
+    key: Getter[Node, str] = getter(Node, Node.name)
+    size: ClassVar[Getter[Node, int]] = getter(Node, Node.size)
+
+
+def test_a_struct_holds_a_getter_in_a_field_and_in_a_class_variable() -> None:
+    assert Table._struct_fields_ == ("key",)
+    assert Table().key(Node("a", 1)) == "a"
+    assert Table().size(Node("a", 1)) == 1
+    assert get_type_hints(Table) == {"key": Getter[Node, str], "size": ClassVar[Getter[Node, int]]}
 
 
 @pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))

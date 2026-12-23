@@ -174,6 +174,7 @@ static PyObject * Getter_module(PyObject * const self, void * const closure) {
 static PyMethodDef Getter_methods[] = {
 	{.ml_name = "__copy__", .ml_meth = Getter_copy, .ml_flags = METH_NOARGS},
 	{.ml_name = "__deepcopy__", .ml_meth = Getter_copy, .ml_flags = METH_O},
+	{.ml_name = "__class_getitem__", .ml_meth = Py_GenericAlias, .ml_flags = METH_O | METH_CLASS},
 	{.ml_name = NULL},
 };
 
@@ -184,7 +185,7 @@ static PyGetSetDef Getter_attributes[] = {
 
 PyTypeObject Getter_Type = {
 	PyVarObject_HEAD_INIT(NULL, 0)
-	.tp_name = "salix._Getter",
+	.tp_name = "salix.Getter",
 	.tp_basicsize = sizeof(GetterObject),
 	.tp_flags = (
 		Py_TPFLAGS_DEFAULT |
@@ -200,6 +201,12 @@ PyTypeObject Getter_Type = {
 	.tp_getset = Getter_attributes,
 };
 
-enum result getter_install(void) {
-	return PyType_Ready(&Getter_Type) < 0 ? RESULT_ERROR : RESULT_OK;
+enum result getter_install(PyObject * const module) {
+	return (
+		(
+			PyType_Ready(&Getter_Type) < 0 ||
+			PyModule_AddObjectRef(module, "Getter", (PyObject *) &Getter_Type) < 0
+		) ? RESULT_ERROR :
+		RESULT_OK
+	);
 }

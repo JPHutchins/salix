@@ -280,7 +280,7 @@ static int struct_exec(PyObject * const module) {
 		copy_cache_fill(state) != RESULT_OK ||
 		introspection_install(module, state) != RESULT_OK ||
 		field_specifier_install() != RESULT_OK ||
-		getter_install() != RESULT_OK ||
+		getter_install(module) != RESULT_OK ||
 		add_frozen_instance_error(module, state) != RESULT_OK
 	) {
 		return RESULT_ERROR;

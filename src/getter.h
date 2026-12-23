@@ -14,7 +14,7 @@ typedef struct {
 
 extern PyTypeObject Getter_Type;
 
-enum result getter_install(void);
+enum result getter_install(PyObject * module);
 PyObject * Struct_getter(PyObject * module, PyObject * const * arguments, Py_ssize_t count);
 PyObject * getter_refuses(GetterObject const * getter, PyObject * item);
 
