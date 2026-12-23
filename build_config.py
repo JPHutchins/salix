@@ -55,6 +55,7 @@ BUILD: Final = BuildConfig(
         "src/meta/settle/restore.c",
         "src/mixin.c",
         "src/mixin/copy.c",
+        "src/mixin/exception_state.c",
         "src/mixin/deepcopy/deepcopy.c",
         "src/mixin/deepcopy/mirror.c",
         "src/mixin/deepcopy/fresh.c",

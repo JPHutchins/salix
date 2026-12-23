@@ -1,6 +1,7 @@
 #include <Python.h>
 
 #include "mixin.h"
+#include "exception_state.h"
 #include "../construct/construct.h"
 #include "../owned.h"
 #include "../result.h"
@@ -449,7 +450,7 @@ PyObject * Struct_copy(PyObject * const self, PyObject * const noargs) {
 
 	if (
 		(dict != NULL && struct_dict_copy_merged(dict, copy) < 0) ||
-		set_exception_args_from_original(type, copy, self, NULL, NULL) != RESULT_OK
+		carry_exception_state(type, copy, self, NULL, NULL) != RESULT_OK
 	) {
 		return NULL;
 	}

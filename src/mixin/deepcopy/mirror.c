@@ -87,7 +87,7 @@ PyObject * deepcopy_tables(struct salix_state state[static 1], PyObject * const 
 	return stored;
 }
 
-static PyObject * remembered(PyObject * const memo, PyObject * const value) {
+PyObject * remembered(PyObject * const memo, PyObject * const value) {
 	PY_OWNED(key, PyLong_FromVoidPtr(value));
 
 	return key != NULL ? memo_entry(memo, key) : NULL;
