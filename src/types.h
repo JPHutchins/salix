@@ -6,6 +6,7 @@
 
 #include "meta.h"
 #include "options.h"
+#include "result.h"
 
 #if PY_VERSION_HEX < 0x030C0000
 #	include <structmember.h>
@@ -137,6 +138,20 @@ static inline bool is_struct(PyObject * const self) {
 
 static inline StructType * struct_type_of(PyObject * const self) {
 	return (StructType *) Py_TYPE(self);
+}
+
+static inline bool struct_has_type(PyObject * const self, StructType const * const type) {
+	return struct_type_of(self) == type;
+}
+
+static inline enum result struct_kept_class(StructType const * const type, PyObject * const self) {
+	if (struct_has_type(self, type)) {
+		return RESULT_OK;
+	}
+
+	PyErr_SetString(PyExc_RuntimeError, "the class of a struct changed while it was read");
+
+	return RESULT_ERROR;
 }
 
 static inline char const * struct_type_name(StructType const * const type) {

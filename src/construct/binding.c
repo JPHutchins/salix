@@ -430,6 +430,8 @@ enum result fill_defaults(
 	PyObject * const self,
 	bool const require_all
 ) {
+	StructType const * const type_of_self = struct_type_of(self);
+
 	for (Py_ssize_t i = 0; i < type->struct_field_count; ++i) {
 		PyObject * * const slot = struct_slot(type, self, i);
 
@@ -454,13 +456,13 @@ enum result fill_defaults(
 			return RESULT_ERROR;
 		}
 
-		PyObject * const value = struct_default_copy(type->struct_state, declared);
+		PY_MOVABLE(value, struct_default_copy(type->struct_state, declared));
 
-		if (value == NULL) {
+		if (value == NULL || struct_kept_class(type_of_self, self) != RESULT_OK) {
 			return RESULT_ERROR;
 		}
 
-		*slot = value;
+		*slot = py_move(&value);
 	}
 
 	return RESULT_OK;

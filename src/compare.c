@@ -46,7 +46,7 @@ static PyObject * ordering_result(PyObject * const self, PyObject * const other,
 		Py_RETURN_NOTIMPLEMENTED;
 	}
 
-	for (Py_ssize_t i = 0; i < type->struct_field_count; ++i) {
+	for (Py_ssize_t i = 0; struct_has_type(self, type) && i < type->struct_field_count; ++i) {
 		struct slot_pair const pair = struct_differing_pair_ref_from(type, self, other, &i);
 
 		if (pair.mine == NULL) {
@@ -66,7 +66,10 @@ static PyObject * ordering_result(PyObject * const self, PyObject * const other,
 		}
 	}
 
-	return PyBool_FromLong(op == Py_LE || op == Py_GE);
+	return (
+		struct_kept_class(type, self) == RESULT_OK ? PyBool_FromLong(op == Py_LE || op == Py_GE) :
+		NULL
+	);
 }
 
 static enum comparison structs_equal(PyObject * const self, PyObject * const other) {
@@ -78,7 +81,7 @@ static enum comparison values_equal(
 	PyObject * const self,
 	PyObject * const other
 ) {
-	for (Py_ssize_t i = 0; i < type->struct_field_count; ++i) {
+	for (Py_ssize_t i = 0; struct_has_type(self, type) && i < type->struct_field_count; ++i) {
 		struct slot_pair const pair = struct_differing_pair_ref_from(type, self, other, &i);
 
 		if (pair.mine == NULL) {
@@ -94,5 +97,5 @@ static enum comparison values_equal(
 		}
 	}
 
-	return COMPARISON_EQUAL;
+	return struct_kept_class(type, self) == RESULT_OK ? COMPARISON_EQUAL : COMPARISON_ERROR;
 }

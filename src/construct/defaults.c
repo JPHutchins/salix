@@ -262,11 +262,23 @@ static bool is_immutable_throughout(PyObject * const declared) {
 	);
 }
 
+static bool copying_can_run_user_code(PyObject * const declared) {
+	bool const is_builtin_container = (
+		PyList_CheckExact(declared) ||
+		PyDict_CheckExact(declared) ||
+		PySet_CheckExact(declared) ||
+		PyByteArray_CheckExact(declared)
+	);
+
+	return !is_builtin_container || PyObject_Size(declared) > 0;
+}
+
 PyObject * struct_default_copy(struct salix_state * const state, PyObject * const declared) {
 	if (is_immutable_throughout(declared)) {
 		return Py_NewRef(declared);
 	}
 
+	PY_OWNED(held_default, copying_can_run_user_code(declared) ? Py_NewRef(declared) : NULL);
 	default_copier const copy = copies_default(Py_TYPE(declared));
 
 	if (copy != NULL) {
