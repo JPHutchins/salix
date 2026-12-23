@@ -2,7 +2,6 @@
 set -euo pipefail
 
 PYTHON_VERSION=3.13
-SALIX_VERSION=0.1.0a2
 EXCLUDE_NEWER=2026-10-15T00:00:00Z
 
 usage() {
@@ -26,6 +25,7 @@ done
 [[ -e "$SALIX_WHEEL" ]] || { echo "salix wheel not found: $SALIX_WHEEL" >&2; exit 1; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+SALIX_VERSION="$(uv version --short --frozen --directory "$HERE/../..")"
 CHECKOUT="$HERE/vendor/transformers-salix"
 [[ -e "$CHECKOUT/.git" ]] || { echo "submodule not initialized: $CHECKOUT" >&2; exit 1; }
 
