@@ -556,6 +556,9 @@ def test_a_co_base_with_its_own_init_still_constructs(co_base, add):
     class Over(co_base, Struct, frozen=False):
         a: int = 0
 
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
+
     instance = Over()
     add(instance)
 

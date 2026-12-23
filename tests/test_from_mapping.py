@@ -315,6 +315,9 @@ def test_from_mapping_refuses_a_struct_whose_init_comes_from_a_builtin_container
     class Over(co_base, Struct, frozen=False):
         a: int = 0
 
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
+
     with pytest.raises(TypeError, match=rf"takes its __init__ from {re.escape(owner)}, a built-in that salix does not pass"):
         from_mapping(Over, {"a": 7})
 
@@ -334,6 +337,9 @@ def test_an_init_var_struct_over_a_container_is_refused_because_from_mapping_cal
     class WithInitVar(dict, Struct, frozen=False):
         a: int = 0
         flag: dataclasses.InitVar[int] = 1
+
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
 
     with pytest.raises(TypeError, match="takes its __init__ from dict,"):
         from_mapping(WithInitVar, {"a": 7})
@@ -358,6 +364,9 @@ def test_from_mapping_refuses_a_built_in_init_before_reading_the_values():
 
     class Over(dict, Struct, frozen=False):
         a: int = 0
+
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
 
     with pytest.raises(TypeError, match="takes its __init__ from dict,"):
         from_mapping(Over, Watched())

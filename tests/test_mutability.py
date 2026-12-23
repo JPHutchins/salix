@@ -481,6 +481,9 @@ def test_a_body_setattr_delegates_to_super_whatever_base_comes_first():
     class ContainerFirst(OrderedDict, Struct, frozen=False):
         x: int = 0
 
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
+
         def __setattr__(self, name: str, value: object) -> None:
             super().__setattr__(name, value)
 

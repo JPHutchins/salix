@@ -1,3 +1,4 @@
+from collections import deque
 from typing import Protocol
 
 from salix import Struct, set_field
@@ -25,6 +26,36 @@ class SystemFailure(OSError, Struct, frozen=True):
         return super().__new__(cls, *args)
 
 
+class Keyed(dict, Struct):
+    x: int
+
+    def __new__(cls, *args: object) -> object:
+        return super().__new__(cls, *args)
+
+
+class Queued(deque, Struct):
+    pass
+
+
+class AuthoredList(list, Struct):
+    x: int
+
+    def __init__(self, x: int) -> None:
+        set_field(self, "x", x)
+
+
+class Foreign(Struct, frozen=False):
+    __init__ = OSError.__init__
+
+
+class Broad:
+    __init__ = Exception.__init__
+
+
+class RaisedBroadly(Broad, ValueError, Struct, frozen=False):
+    pass
+
+
 class Builder(Protocol):
     def build(self) -> object: ...
 
@@ -50,6 +81,12 @@ result = {
     "authored": Authored,
     "raised": Raised,
     "system_failure": SystemFailure,
+    "keyed": Keyed,
+    "queued": Queued,
+    "authored_list": AuthoredList,
+    "deque": deque,
+    "foreign": Foreign,
+    "raised_broadly": RaisedBroadly,
     "protocol_placeholder": Built,
     "protocol_subclass": BuiltSubclass,
     "authored_namespace": {"__init__": init},

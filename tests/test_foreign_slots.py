@@ -273,7 +273,11 @@ def test_foreign_slots_do_not_hide_the_storage_of_a_builtin_base(operation: str)
 Buffer = type(salix.Struct)(
     "Buffer",
     (salix.Struct, bytearray),
-    {{"__annotations__": {{"x": int}}, **{{f"key_{{index}}": Foreign.a for index in range(6)}}}},
+    {{
+        "__annotations__": {{"x": int}},
+        "__new__": lambda cls, *args: bytearray.__new__(cls, *args),
+        **{{f"key_{{index}}": Foreign.a for index in range(6)}},
+    }},
     frozen=False,
 )
 Buffer.__module__ = "__main__"

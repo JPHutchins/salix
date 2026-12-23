@@ -4,7 +4,15 @@
 #include "../../result.h"
 #include "../../types.h"
 
-enum result refuse_dropped_fields(StructType const * struct_class, PyTypeObject const * exception);
+struct constructing {
+	PyTypeObject * type;
+	bool exception_family;
+};
+
+enum result refuse_dropped_fields(
+	StructType const * struct_class,
+	PyTypeObject const * constructing
+);
 bool group_family_in_mro(PyTypeObject * cls);
-PyTypeObject * constructing_exception(PyTypeObject * cls);
+struct constructing constructing_type(PyTypeObject * cls);
 bool defines_own_init(StructType * struct_class, PyObject * namespace);
