@@ -259,7 +259,7 @@ static PyObject * plain_struct_copy(
 			return NULL;
 		}
 
-		Py_SETREF(*struct_slot(type, copy, i), copied);
+		Py_XSETREF(*struct_slot(type, copy, i), copied);
 	}
 
 	return py_move(&copy);

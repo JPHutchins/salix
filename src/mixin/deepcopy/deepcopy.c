@@ -171,7 +171,7 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 				return memo_failure(memo, key);
 			}
 
-			Py_SETREF(*struct_slot(type, copy, i), py_move(&deep));
+			Py_XSETREF(*struct_slot(type, copy, i), py_move(&deep));
 		}
 	}
 
@@ -190,7 +190,7 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 				return memo_failure(memo, key);
 			}
 
-			Py_SETREF(*((PyObject * *) ((char *) copy + offset)), py_move(&deep));
+			Py_XSETREF(*((PyObject * *) ((char *) copy + offset)), py_move(&deep));
 		}
 	}
 
