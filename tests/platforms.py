@@ -28,6 +28,10 @@ interrupts_a_call_into_c = pytest.mark.skipif(
     not hasattr(signal, "setitimer"), reason="the platform has no interval timer"
 )
 
+extends_an_exception_from_an_extension_module = pytest.mark.skipif(
+    sys.platform == "emscripten", reason="Pyodide writes ssl.SSLError in Python"
+)
+
 COPY_ATOMIC_TYPES = getattr(copy, "_atomic_types", None)
 
 rebinds_copy_atomic_types = pytest.mark.skipif(

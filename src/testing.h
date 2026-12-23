@@ -23,6 +23,7 @@ void construct_tests(void);
 void copy_tests(void);
 void count_by_tests(void);
 void deepcopy_tests(void);
+void exception_state_tests(void);
 void exceptions_tests(void);
 void fields_tests(void);
 void flat_tuple_tests(void);

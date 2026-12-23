@@ -1,11 +1,14 @@
 import builtins
 import copy
+import ssl
+import struct
 import sys
 import threading
 from collections.abc import Callable
 from types import MemberDescriptorType
 
 import pytest
+from platforms import extends_an_exception_from_an_extension_module
 
 from salix import Struct, set_field
 
@@ -49,6 +52,15 @@ STORING_EXCEPTIONS = tuple(
     and stored_members(value)
     and not is_exception_group(value)
 )
+
+
+@pytest.mark.parametrize("exception", STORING_EXCEPTIONS)
+def test_the_members_of_a_built_in_exception_cover_its_storage(exception: type[BaseException]) -> None:
+    word = struct.calcsize("P")
+
+    assert exception.__basicsize__ == BaseException.__basicsize__ + word * (
+        len(stored_members(exception)) + issubclass(exception, OSError)
+    )
 
 
 def without_fields(exception: type[BaseException], frozen: bool) -> BaseException:
@@ -247,3 +259,197 @@ def test_copies_release_the_values_they_stored() -> None:
         copy.deepcopy(error)
 
     assert sys.getrefcount(value) == before
+
+
+@every_copier
+def test_a_copy_calls_neither_an_own_new_nor_the_metaclass(copier: Callable[[BaseException], BaseException]) -> None:
+    calls: list[str] = []
+
+    class Recording(type(Struct)):
+        def __call__(cls, *args: object) -> object:
+            calls.append("metaclass")
+
+            return super().__call__(*args)
+
+    class HttpError(OSError, Struct, metaclass=Recording):
+        status: int = 0
+
+        def __new__(cls, status: int, reason: str) -> object:
+            calls.append("new")
+            instance = super().__new__(cls, f"{status} {reason}")
+            set_field(instance, "status", status)
+
+            return instance
+
+    error = HttpError(404, "gone")
+
+    assert calls == ["metaclass", "new"]
+
+    copied = copier(error)
+
+    assert calls == ["metaclass", "new"]
+    assert (copied.status, copied.args) == (404, error.args)
+
+
+@every_copier
+@pytest.mark.parametrize("exception", STORING_EXCEPTIONS)
+def test_a_copy_of_no_built_in_exception_calls_an_own_new(
+    exception: type[BaseException], copier: Callable[[BaseException], BaseException]
+) -> None:
+    calls: list[type] = []
+
+    class Recording(exception, Struct, frozen=False):
+        def __new__(cls, *args: object) -> object:
+            calls.append(cls)
+
+            return super().__new__(cls, *args)
+
+    copier(Recording(*constructor_arguments(exception)))
+
+    assert calls == [Recording]
+
+
+@extends_an_exception_from_an_extension_module
+@every_copier
+def test_a_copy_refuses_an_object_of_another_class(copier: Callable[[BaseException], BaseException]) -> None:
+    returned: list[BaseException] = []
+
+    class ReturnsAnother(type(Struct)):
+        def __call__(cls, *args: object) -> object:
+            return returned[0] if returned else super().__call__(*args)
+
+    class Failed(ssl.SSLError, Struct, metaclass=ReturnsAnother):
+        pass
+
+    error = Failed(1, "gone", "file")
+    returned.append(ValueError("other"))
+
+    with pytest.raises(TypeError, match=r"ValueError\.__new__\(Failed\) is not safe"):
+        copier(error)
+
+
+@extends_an_exception_from_an_extension_module
+@every_copier
+def test_a_copy_calls_the_class_of_an_exception_from_an_extension(
+    copier: Callable[[BaseException], BaseException],
+) -> None:
+    calls: list[type] = []
+
+    class Recording(ssl.SSLError, Struct, frozen=False):
+        def __new__(cls, *args: object) -> object:
+            calls.append(cls)
+
+            return super().__new__(cls, *args)
+
+    copier(Recording(1, "gone"))
+
+    assert calls == [Recording, Recording]
+
+
+@extends_an_exception_from_an_extension_module
+@every_copier
+def test_a_copy_leaves_a_value_unset_that_the_constructor_sets(
+    copier: Callable[[BaseException], BaseException],
+) -> None:
+    class Named(ssl.SSLError, Struct, frozen=False):
+        def __new__(cls, *args: object) -> object:
+            created = super().__new__(cls, *args)
+            created.filename = "constructed"
+
+            return created
+
+    error = Named(1, "gone")
+    del error.filename
+
+    assert copier(error).filename is None
+
+
+@every_copier
+def test_a_copy_calls_no_python_init_of_a_class_with_a_dotted_name(
+    copier: Callable[[BaseException], BaseException],
+) -> None:
+    class Dotted(Exception):
+        def __init__(self, first: int, second: int) -> None:
+            super().__init__(f"{first} {second}")
+
+    Dotted.__name__ = "package.Dotted"
+
+    class Raised(Dotted, Struct, frozen=False):
+        pass
+
+    assert copier(Raised(1, 2)).args == ("1 2",)
+
+
+@pytest.mark.parametrize("build", [without_fields, with_an_own_init])
+def test_a_deepcopy_hook_reads_the_stored_values_of_the_copy(
+    build: Callable[[type[BaseException], bool], BaseException],
+) -> None:
+    class ReadsTheError:
+        def __init__(self) -> None:
+            self.read: list[object] = []
+
+        def __deepcopy__(self, memo: dict[int, object]) -> object:
+            copied = ReadsTheError()
+            copied.read = [(value.errno, value.args) for value in memo.values() if isinstance(value, OSError)]
+
+            return copied
+
+    error = build(OSError, False)
+    error.hook = ReadsTheError()
+
+    assert copy.deepcopy(error).hook.read == [(2, (2, "missing"))]
+
+
+@pytest.mark.parametrize("holding", [lambda error: {error}, lambda error: {error: 1}], ids=["set", "dict"])
+def test_a_deepcopy_is_hashed_with_the_values_it_stores(holding: Callable[[BaseException], object]) -> None:
+    class Hashed(OSError, Struct, frozen=False, eq=False):
+        related: object = None
+
+        def __new__(cls, *args: object) -> object:
+            return super().__new__(cls, *args)
+
+        def __hash__(self) -> int:
+            return hash((self.errno, self.args))
+
+    error = Hashed(2, "missing")
+    error.related = holding(error)
+    copied = copy.deepcopy(error)
+
+    assert copied is not error
+    assert copied in copied.related
+
+
+class Slotted(OSError):
+    __slots__ = ("detail",)
+
+
+@every_copier
+def test_a_copy_with_slots_and_weak_references_calls_no_own_new(
+    copier: Callable[[BaseException], BaseException],
+) -> None:
+    class Parent(Slotted, Struct, frozen=False, weakref=True):
+        status: int = 0
+
+        def __new__(cls, status: int, reason: str) -> object:
+            instance = super().__new__(cls, f"{status} {reason}")
+            instance.status = status
+            instance.detail = reason
+
+            return instance
+
+    class HttpError(Parent):
+        status: int = 0
+
+    copied = copier(HttpError(404, "gone"))
+
+    assert (copied.status, copied.detail, copied.args) == (404, "gone", ("404 gone",))
+
+
+@every_copier
+def test_a_unicode_error_with_assigned_args_is_copied(copier: Callable[[BaseException], BaseException]) -> None:
+    error = without_fields(UnicodeDecodeError, False)
+    error.args = ("replaced",)
+    copied = copier(error)
+
+    assert copied.args == ("replaced",)
+    assert str(copied) == str(error)

@@ -437,8 +437,8 @@ PyObject * Struct_copy(PyObject * const self, PyObject * const noargs) {
 	}
 
 	PY_MOVABLE(copy, (
-		type->struct_family_owned ? family_rebuilt_copy(type, self, NULL, NULL) :
-		allocated_struct_copy(type)
+		is_exception_struct(cls) ? exception_struct_copy(type, self, NULL, NULL) :
+		cls->tp_alloc(cls, 0)
 	));
 
 	if (copy == NULL) {
