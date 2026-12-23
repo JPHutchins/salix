@@ -1,8 +1,11 @@
+import copy
 import gc
 import pickle
 import sys
 import sysconfig
 import weakref
+from collections.abc import Callable
+from functools import cached_property
 from operator import attrgetter
 from typing import Generic, TypeVar
 
@@ -285,6 +288,50 @@ def test_a_getter_cannot_be_pickled(protocol):
         pickle.dumps(getter(Node, Node.name), protocol)
 
 
+@pytest.mark.parametrize("copied", [copy.copy, copy.deepcopy])
+def test_a_copy_of_a_getter_is_the_getter(copied: Callable[[object], object]) -> None:
+    name = getter(Node, Node.name)
+
+    assert copied(name) is name
+
+
+def test_a_deep_copy_keeps_the_getters_inside_it() -> None:
+    class Writable(Struct, frozen=False):
+        key: object
+
+    name = getter(Node, Node.name)
+    writable = Writable(name)
+
+    assert copy.deepcopy([name])[0] is name
+    assert copy.deepcopy(writable) is not writable
+    assert copy.deepcopy(writable).key is name
+
+
+def test_a_getter_names_its_module() -> None:
+    name = getter(Node, Node.name)
+
+    assert name.__module__ == "salix"
+
+    with pytest.raises(AttributeError):
+        name.__module__ = "elsewhere"
+
+
+def test_a_getter_computes_a_cached_property() -> None:
+    class Unslotted:
+        pass
+
+    class Named(Struct, Unslotted):
+        name: list[str]
+
+    class Cached(Named):
+        first = cached_property(getter(Named, Named.name))
+
+    cached = Cached(["a"])
+
+    assert cached.first is cached.name
+    assert vars(cached) == {"first": ["a"]}
+
+
 @pytest.mark.parametrize("through", ["owner", "field"])
 def test_a_class_in_a_cycle_with_its_own_getter_is_collected(through):
     class Base(Struct):
@@ -333,7 +380,7 @@ def test_a_getter_releases_what_it_took():
     watched = (Local, declared, value, item, unset)
 
     def rounds():
-        read = getter(Local, declared)
+        read = copy.deepcopy(copy.copy(getter(Local, declared)))
 
         for wrong in (unset, 3):
             with pytest.raises((AttributeError, TypeError)):

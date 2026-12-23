@@ -163,6 +163,25 @@ static void Getter_dealloc(PyObject * const self) {
 	Py_TYPE(self)->tp_free(self);
 }
 
+static PyObject * Getter_copy(PyObject * const self, PyObject * const memo) {
+	return Py_NewRef(self);
+}
+
+static PyObject * Getter_module(PyObject * const self, void * const closure) {
+	return PyUnicode_FromString("salix");
+}
+
+static PyMethodDef Getter_methods[] = {
+	{.ml_name = "__copy__", .ml_meth = Getter_copy, .ml_flags = METH_NOARGS},
+	{.ml_name = "__deepcopy__", .ml_meth = Getter_copy, .ml_flags = METH_O},
+	{.ml_name = NULL},
+};
+
+static PyGetSetDef Getter_attributes[] = {
+	{.name = "__module__", .get = Getter_module},
+	{.name = NULL},
+};
+
 PyTypeObject Getter_Type = {
 	PyVarObject_HEAD_INIT(NULL, 0)
 	.tp_name = "salix._Getter",
@@ -177,6 +196,8 @@ PyTypeObject Getter_Type = {
 	.tp_traverse = Getter_traverse,
 	.tp_call = PyVectorcall_Call,
 	.tp_vectorcall_offset = offsetof(GetterObject, vectorcall),
+	.tp_methods = Getter_methods,
+	.tp_getset = Getter_attributes,
 };
 
 enum result getter_install(void) {
