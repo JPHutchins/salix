@@ -27,35 +27,23 @@ static PyObject * shared_or_deepcopied(
 	);
 }
 
-int change_names_touch(
+bool change_names_touch(
 	StructType * const type,
 	PyObject * const keyword_names,
 	Py_ssize_t const change_count,
 	Py_ssize_t const field_index
 ) {
 	if (field_index < 0 || keyword_names == NULL) {
-		return 0;
+		return false;
 	}
-
-	PyObject * const name = PyTuple_GET_ITEM(type->struct_field_names, field_index);
 
 	for (Py_ssize_t i = 0; i < change_count; ++i) {
-		int const matches = PyObject_RichCompareBool(
-			PyTuple_GET_ITEM(keyword_names, i),
-			name,
-			Py_EQ
-		);
-
-		if (matches < 0) {
-			return -1;
-		}
-
-		if (matches == 1) {
-			return 1;
+		if (names_field(type, field_index, PyTuple_GET_ITEM(keyword_names, i))) {
+			return true;
 		}
 	}
 
-	return 0;
+	return false;
 }
 
 #if PY_VERSION_HEX >= 0x030B0000
@@ -351,12 +339,7 @@ enum result set_exception_args_from_fields(
 		return RESULT_OK;
 	}
 
-	Py_ssize_t bound_count = 0;
-
-	while (bound_count < field_count && *struct_slot(type, self, bound_count) != NULL) {
-		bound_count += 1;
-	}
-
+	Py_ssize_t const bound_count = bound_field_prefix(type, self, field_count);
 	PY_MOVABLE(args, PyTuple_New(bound_count));
 
 	if (args == NULL) {
@@ -368,6 +351,20 @@ enum result set_exception_args_from_fields(
 	}
 
 	return store_exception_args(self, py_move(&args));
+}
+
+Py_ssize_t bound_field_prefix(
+	StructType const * const type,
+	PyObject * const self,
+	Py_ssize_t const field_count
+) {
+	Py_ssize_t prefix = 0;
+
+	while (prefix < field_count && *struct_slot(type, self, prefix) != NULL) {
+		prefix += 1;
+	}
+
+	return prefix;
 }
 
 static PyObject * family_called_with(
@@ -526,64 +523,6 @@ Py_ssize_t carried_payload_count(StructType * const type, PyObject * const self)
 	PY_OWNED(args, exception_args_of(self));
 
 	return args != NULL ? PyTuple_GET_SIZE(args) : 0;
-}
-
-Py_ssize_t explicit_dict_prefix(StructType const * const type, PyObject * const values) {
-	Py_ssize_t prefix = 0;
-
-	while (prefix < type->struct_field_count) {
-		int const present = PyDict_Contains(
-			values,
-			PyTuple_GET_ITEM(type->struct_field_names, prefix)
-		);
-
-		if (present < 0) {
-			return -1;
-		}
-
-		if (present == 0) {
-			break;
-		}
-
-		prefix += 1;
-	}
-
-	return prefix;
-}
-
-Py_ssize_t explicit_items_prefix(
-	StructType const * const type,
-	PyObject * const items,
-	Py_ssize_t const entry_count
-) {
-	Py_ssize_t prefix = 0;
-
-	while (prefix < type->struct_field_count) {
-		PyObject * const name = PyTuple_GET_ITEM(type->struct_field_names, prefix);
-		bool explicit = false;
-
-		for (Py_ssize_t i = 0; i < entry_count; ++i) {
-			PyObject * const pair = PySequence_Fast_GET_ITEM(items, i);
-			int const compared = PyObject_RichCompareBool(name, PyTuple_GET_ITEM(pair, 0), Py_EQ);
-
-			if (compared < 0) {
-				return -1;
-			}
-
-			if (compared == 1) {
-				explicit = true;
-				break;
-			}
-		}
-
-		if (!explicit) {
-			break;
-		}
-
-		prefix += 1;
-	}
-
-	return prefix;
 }
 
 #ifdef TESTING

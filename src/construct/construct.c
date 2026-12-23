@@ -661,18 +661,9 @@ PyObject * Struct_from_mapping(PyObject * const module, PyObject * const argumen
 	}
 
 	Py_ssize_t const explicit_count = (
-		is_exception_struct(
-			cls
-		) && !type->struct_family_owned ? (
-			dict_values != NULL ? explicit_dict_prefix(type, dict_values) :
-			explicit_items_prefix(type, items, entry_count)
-		) :
-		0
+		!is_exception_struct(cls) || type->struct_family_owned ? 0 :
+		bound_field_prefix(type, built, type->struct_field_count)
 	);
-
-	if (explicit_count < 0) {
-		return NULL;
-	}
 
 	if (fill_defaults(type, built, true) != RESULT_OK) {
 		return NULL;

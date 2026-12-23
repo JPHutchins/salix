@@ -11,6 +11,7 @@ struct field_lookup {
 };
 
 enum result hash_names(PyObject * names);
+bool names_field(StructType const * type, Py_ssize_t index, PyObject * name);
 struct field_lookup find_field(StructType const * type, PyObject * name);
 struct field_lookup find_init_var(StructType const * type, PyObject * name);
 enum result write_slot(
@@ -63,7 +64,7 @@ enum result refuse_missing_parameters(
 	PyObject * post_init_arguments
 );
 
-int change_names_touch(
+bool change_names_touch(
 	StructType * type,
 	PyObject * keyword_names,
 	Py_ssize_t change_count,
@@ -132,6 +133,8 @@ enum result set_exception_args_from_positionals(
 	PyObject * positionals
 );
 
+Py_ssize_t bound_field_prefix(StructType const * type, PyObject * self, Py_ssize_t field_count);
+
 Py_ssize_t explicit_field_prefix(
 	StructType const * type,
 	Py_ssize_t positional_count,
@@ -140,7 +143,3 @@ Py_ssize_t explicit_field_prefix(
 );
 
 Py_ssize_t carried_payload_count(StructType * type, PyObject * self);
-
-Py_ssize_t explicit_dict_prefix(StructType const * type, PyObject * values);
-
-Py_ssize_t explicit_items_prefix(StructType const * type, PyObject * items, Py_ssize_t entry_count);
