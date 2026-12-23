@@ -591,6 +591,12 @@ static int assign_attribute(PyObject * const self, PyObject * const name, PyObje
 		return 0;
 	}
 
+	if (PyUnicode_Check(name) && python_itself_assigns(self, name)) {
+		PY_OWNED(exact_name, PyUnicode_FromObject(name));
+
+		return exact_name != NULL ? PyObject_GenericSetAttr(self, exact_name, value) : RESULT_ERROR;
+	}
+
 	if (PyUnicode_Check(name)) {
 		PyErr_Format(
 			struct_type_of(self)->struct_state->frozen_instance_error,

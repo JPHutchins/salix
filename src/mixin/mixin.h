@@ -37,3 +37,4 @@ PyObject * copy_reconstruct(
 	PyObject * memo
 );
 PyObject * interned_copy(StructType const * type);
+bool python_itself_assigns(PyObject * self, PyObject * name);
