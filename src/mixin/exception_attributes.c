@@ -11,7 +11,14 @@ bool python_itself_assigns(PyObject * const self, PyObject * const name) {
 			PyUnicode_CompareWithASCIIString(name, "__cause__") == 0 ||
 			PyUnicode_CompareWithASCIIString(name, "__context__") == 0 ||
 			PyUnicode_CompareWithASCIIString(name, "__suppress_context__") == 0 ||
-			PyUnicode_CompareWithASCIIString(name, "__notes__") == 0
+			PyUnicode_CompareWithASCIIString(name, "__notes__") == 0 ||
+			(
+				PyErr_GivenExceptionMatches(self, PyExc_AttributeError) &&
+				(
+					PyUnicode_CompareWithASCIIString(name, "name") == 0 ||
+					PyUnicode_CompareWithASCIIString(name, "obj") == 0
+				)
+			)
 		) &&
 		find_field(struct_type_of(self), name).tag == FIELD_LOOKUP_MISSING
 	);
