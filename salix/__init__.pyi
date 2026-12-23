@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any, Final, Protocol, TypeVar, final, overload
 
 from typing_extensions import ParamSpec, Self, dataclass_transform
@@ -75,6 +75,7 @@ def group_by(
     key: Callable[[_Item], _Key], items: Iterable[_Item], /
 ) -> dict[_Key, tuple[_Item, ...]]: ...
 def count_by(key: Callable[[_Item], _Key], items: Iterable[_Item], /) -> dict[_Key, int]: ...
+def preorder(children: Callable[[_Item], Iterable[_Item]], root: _Item, /) -> Iterator[_Item]: ...
 
 class FrozenInstanceError(AttributeError): ...
 

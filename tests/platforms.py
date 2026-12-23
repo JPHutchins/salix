@@ -1,5 +1,6 @@
 import copy
 import os
+import signal
 import subprocess
 import sys
 import textwrap
@@ -16,6 +17,15 @@ starts_a_thread = pytest.mark.skipif(sys.platform == "emscripten", reason="Pyodi
 recurses_through_c_until_recursion_error = pytest.mark.skipif(
     sys.platform == "emscripten",
     reason="Pyodide aborts on deep C recursion before CPython raises RecursionError",
+)
+
+drops_a_million_nested_objects = pytest.mark.skipif(
+    sys.platform == "emscripten",
+    reason="Pyodide aborts when CPython drops deeply nested objects",
+)
+
+interrupts_a_call_into_c = pytest.mark.skipif(
+    not hasattr(signal, "setitimer"), reason="the platform has no interval timer"
 )
 
 COPY_ATOMIC_TYPES = getattr(copy, "_atomic_types", None)

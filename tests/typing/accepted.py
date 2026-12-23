@@ -18,6 +18,7 @@ from salix import (
     from_mapping,
     getter,
     group_by,
+    preorder,
     reachable,
     replace,
     set_field,
@@ -393,6 +394,33 @@ def count_by_keeps_the_type_of_the_key(trees: list[Tree], colored: list[Colored]
     assert_type(count_by(sizes.__getitem__, sizes), dict[int, int])
     assert_type(count_by(name_of, colored), dict[str, int])
     assert_type(partial(count_by, name_of)(trees), dict[str, int])
+
+
+def preorder_walks_items_of_the_type_of_the_root(calls: dict[str, tuple[str, ...]], colored: Colored) -> None:
+    def children(tree: Tree) -> Iterator[Tree]:
+        yield from tree.children
+
+    children_of = getter(Tree, Tree.children)
+    of_a_subclass: Iterator[Tree] = preorder(children_of, colored)
+
+    assert_type(of_a_subclass, Iterator[Tree])
+    assert_type(preorder(calls.__getitem__, "main"), Iterator[str])
+    assert_type(preorder(lambda name: calls.get(name, ()), "main"), Iterator[str])
+    assert_type(preorder(children_of, Tree("a")), Iterator[Tree])
+    assert_type(preorder(children, Tree("a")), Iterator[Tree])
+    assert_type(next(preorder(children_of, Tree("a"))), Tree)
+    assert_type([tree.name for tree in preorder(children_of, Tree("a"))], list[str])
+    assert_type(partial(preorder, calls.__getitem__)("main"), Iterator[str])
+    assert_type(preorder(getter(Step, Step.following), Step()), Iterator[Step])
+    assert_type(preorder(getter(WritableStep, WritableStep.following), WritableStep()), Iterator[WritableStep])
+    assert_type(preorder(lambda step: step.following, WritableStep()), Iterator[WritableStep])
+
+
+def preorder_takes_a_root_of_a_protocol(root: HasNeeds) -> None:
+    def needs(item: HasNeeds) -> tuple[HasNeeds, ...]:
+        return item.needs
+
+    assert_type(preorder(needs, root), Iterator[HasNeeds])
 
 
 def the_frozen_refusal_is_an_attribute_error() -> None:

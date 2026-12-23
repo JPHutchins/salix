@@ -3,12 +3,22 @@ import os
 import subprocess
 import sys
 import sysconfig
+from itertools import islice
 
 import pytest
 from platforms import starts_a_subprocess
 
 import salix
-from salix import Getter, Struct, count_by, flat_tuple, getter, group_by, reachable
+from salix import (
+    Getter,
+    Struct,
+    count_by,
+    flat_tuple,
+    getter,
+    group_by,
+    preorder,
+    reachable,
+)
 
 IMPORT_CODE = (
     f"import sys\nsys.path[:] = {sys.path!r}\n"
@@ -77,7 +87,8 @@ def test_a_second_subinterpreter_import_does_not_corrupt_this_interpreter():
 
 FUNCTIONS_CODE = (
     f"import sys\nsys.path[:] = {sys.path!r}\n"
-    "from salix import Getter, Struct, count_by, flat_tuple, getter, group_by, reachable\n"
+    "from itertools import islice\n"
+    "from salix import Getter, Struct, count_by, flat_tuple, getter, group_by, preorder, reachable\n"
     "class Node(Struct):\n"
     "    name: str\n"
     "Node.read = getter(Node, Node.name)\n"
@@ -88,6 +99,7 @@ FUNCTIONS_CODE = (
     "assert reachable({'a': 'b', 'b': 'a'}.__getitem__, 'a') == frozenset('ab')\n"
     "assert group_by(str.lower, 'aBA') == {'a': ('a', 'A'), 'b': ('B',)}\n"
     "assert count_by(Node.read, [Node('a')] * 5) == {'a': 5}\n"
+    "assert ''.join(islice(preorder({'a': 'bc', 'b': 'c', 'c': ()}.__getitem__, 'a'), 5)) == 'abcc'\n"
 )
 
 
@@ -109,6 +121,7 @@ def test_the_functions_over_fields_work_in_every_interpreter():
     assert reachable({"a": "b", "b": "a"}.__getitem__, "a") == frozenset("ab")
     assert group_by(str.lower, "aBA") == {"a": ("a", "A"), "b": ("B",)}
     assert count_by(read, [Node("a")] * 5) == {"a": 5}
+    assert "".join(islice(preorder({"a": "bc", "b": "c", "c": ()}.__getitem__, "a"), 5)) == "abcc"
 
 
 @starts_a_subprocess

@@ -43,6 +43,7 @@ int main(void) {
 	mro_tests();
 	options_tests();
 	owned_tests();
+	preorder_tests();
 	reachable_tests();
 	replace_tests();
 	repr_tests();

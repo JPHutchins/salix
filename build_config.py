@@ -63,6 +63,7 @@ BUILD: Final = BuildConfig(
         "src/mixin/pickle/reduce.c",
         "src/mixin/pickle/setstate.c",
         "src/options.c",
+        "src/preorder.c",
         "src/reachable.c",
         "src/repr.c",
     ),
