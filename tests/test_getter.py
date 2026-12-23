@@ -59,6 +59,9 @@ class OverSlotted(Struct, Slotted):
 class OwnValue(Struct, StopIteration):
     value: int
 
+    def __init__(self, value: int) -> None:
+        set_field(self, "value", value)
+
 
 @pytest.mark.parametrize(
     ("owner", "name", "item"),
@@ -140,6 +143,9 @@ class Wide(Struct):
 
 class Integral(Struct, UnicodeDecodeError):
     start: int
+
+    def __init__(self, start: int) -> None:
+        set_field(self, "start", start)
 
 
 @pytest.mark.parametrize(

@@ -4,6 +4,31 @@
 #include "install.h"
 #include "../../fields/fields.h"
 #include "../../owned.h"
+#include "../../result.h"
+
+enum result refuse_dropped_fields(
+	StructType const * const struct_class,
+	PyTypeObject const * const exception
+) {
+	if (
+		exception == NULL ||
+		!struct_class->struct_own_init ||
+		struct_class->struct_field_count == 0
+	) {
+		return RESULT_OK;
+	}
+
+	PyErr_Format(
+		PyExc_TypeError,
+		"a struct with fields cannot extend %.200s without an __init__ of its own: "
+		"%.200s takes the constructor's arguments and the fields never receive them; "
+		"define __init__ and set the fields with set_field",
+		exception->tp_name,
+		exception->tp_name
+	);
+
+	return RESULT_ERROR;
+}
 
 enum init_owner { INIT_OWNER_NONE, INIT_OWNER_AUTHOR, INIT_OWNER_FIELD_CONSTRUCTOR };
 
@@ -117,7 +142,7 @@ bool group_family_in_mro(PyTypeObject * const cls) {
 	return false;
 }
 
-bool family_owns_in_mro(PyTypeObject * const cls) {
+PyTypeObject * constructing_exception(PyTypeObject * const cls) {
 	PyObject * const mro = cls->tp_mro;
 
 	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); ++i) {
@@ -129,13 +154,16 @@ bool family_owns_in_mro(PyTypeObject * const cls) {
 		}
 
 		return (
-			(entry->tp_flags & Py_TPFLAGS_HEAPTYPE) == 0 &&
-			PyType_FastSubclass(entry, Py_TPFLAGS_BASE_EXC_SUBCLASS) &&
-			owner == INIT_OWNER_AUTHOR
+			(
+				(entry->tp_flags & Py_TPFLAGS_HEAPTYPE) == 0 &&
+				PyType_FastSubclass(entry, Py_TPFLAGS_BASE_EXC_SUBCLASS) &&
+				owner == INIT_OWNER_AUTHOR
+			) ? entry :
+			NULL
 		);
 	}
 
-	return false;
+	return NULL;
 }
 
 bool defines_own_init(StructType * const struct_class, PyObject * const namespace) {
@@ -224,9 +252,12 @@ static void test_the_class_body_answers_while_the_type_is_built(void) {
 static void test_an_exception_family_with_its_own_init_owns_the_construction(void) {
 	PyObject * const owners = testing_evaluate(owners_source);
 
-	TEST_ASSERT_TRUE(family_owns_in_mro((PyTypeObject *) testing_entry(owners, "system_failure")));
-	TEST_ASSERT_FALSE(family_owns_in_mro((PyTypeObject *) testing_entry(owners, "raised")));
-	TEST_ASSERT_FALSE(family_owns_in_mro((PyTypeObject *) testing_entry(owners, "plain")));
+	TEST_ASSERT_EQUAL_PTR(
+		PyExc_OSError,
+		constructing_exception((PyTypeObject *) testing_entry(owners, "system_failure"))
+	);
+	TEST_ASSERT_NULL(constructing_exception((PyTypeObject *) testing_entry(owners, "raised")));
+	TEST_ASSERT_NULL(constructing_exception((PyTypeObject *) testing_entry(owners, "plain")));
 	TEST_ASSERT_TRUE(((StructType *) testing_entry(owners, "system_failure"))->struct_family_owned);
 	TEST_ASSERT_FALSE(((StructType *) testing_entry(owners, "raised"))->struct_family_owned);
 

@@ -51,6 +51,30 @@ since assignment raises. Inheritance extends the field list
 `_struct_defaults_`, `_struct_annotations_`, and `_struct_metadata_`, with
 `__`-prefixed spellings of the same four names answering the same values.
 
+A struct with fields on an exception that takes the constructor's arguments
+itself, such as `OSError` or `AttributeError`, is refused unless it writes, or
+inherits ahead of the exception, a Python `__init__` or `__new__`, which is then
+responsible for the fields:
+
+```python
+from salix import Struct, set_field
+
+
+class HttpError(OSError, Struct):
+    status: int
+
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        set_field(self, "status", status)
+
+
+assert HttpError(404).status == 404
+assert HttpError(404).args == (404,)
+```
+
+`__init__ = object.__init__` is accepted too: it restores the field constructor
+and leaves the exception's own attributes, such as `errno`, unset.
+
 The keywords opt out of the defaults. `frozen=False` opens the record for
 writes and drops the hashing — under the default `eq=True` a writable struct
 is unhashable, and a body `__hash__` still stands. `eq=False` drops the value
