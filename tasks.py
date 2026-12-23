@@ -208,6 +208,7 @@ typed_api = Parallel(
 
 tooling = Task(
     TOOLING.run(TOOLING.checked_on) + " mypy --strict --warn-unused-ignores --explicit-package-bases"
+    " --cache-dir .mypy_cache/tooling"
     " --exclude bench/source-tiers/vendor"
     " setup.py tasks.py build_config.py tools/ bench/",
     env={**TOOLING.environment, "MYPYPATH": ".:tools:tools/check_wheel"},
