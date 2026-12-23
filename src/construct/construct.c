@@ -48,6 +48,62 @@ static PyObject * construct_by_parameter_table(
 	);
 }
 
+static PyObject * construct_plain(
+	StructType * const type,
+	PyObject * const * const arguments,
+	Py_ssize_t const positional_count,
+	PyObject * const keyword_names
+) {
+	PyTypeObject * const python_class = &type->heap_type.ht_type;
+	PY_MOVABLE(self, python_class->tp_alloc(python_class, 0));
+
+	if (self == NULL) {
+		return NULL;
+	}
+
+	for (Py_ssize_t i = 0; i < positional_count; i += 1) {
+		*struct_slot(type, self, i) = Py_NewRef(arguments[i]);
+	}
+
+	Py_ssize_t const given_count = (
+		positional_count +
+		(keyword_names != NULL ? PyTuple_GET_SIZE(keyword_names) : 0)
+	);
+	Py_ssize_t bound = positional_count;
+
+	while (
+		bound < Py_MIN(given_count, type->struct_field_count) &&
+		(
+			PyTuple_GET_ITEM(
+				keyword_names,
+				bound - positional_count
+			) == PyTuple_GET_ITEM(type->struct_field_names, bound)
+		)
+	) {
+		*struct_slot(type, self, bound) = Py_NewRef(arguments[bound]);
+		bound += 1;
+	}
+
+	for (Py_ssize_t i = bound; i < given_count; i += 1) {
+		if (
+			bind_named(
+				type,
+				self,
+				PyTuple_GET_ITEM(keyword_names, i - positional_count),
+				arguments[i]
+			) != RESULT_OK
+		) {
+			return NULL;
+		}
+	}
+
+	if (given_count < type->struct_field_count && fill_defaults(type, self, true) != RESULT_OK) {
+		return NULL;
+	}
+
+	return run_post_init(type, self) == RESULT_OK ? py_move(&self) : NULL;
+}
+
 static PyObject * from_mapping_with_init_vars(
 	StructType * const type,
 	PyObject * const dict_values,
@@ -137,7 +193,6 @@ PyObject * Struct_vectorcall(
 	}
 
 	PyTypeObject * const python_class = &type->heap_type.ht_type;
-	bool const exception_struct = is_exception_struct(python_class);
 
 	if (type->struct_cannot_create) {
 		PyErr_Format(PyExc_TypeError, "cannot create '%.100s' instances", python_class->tp_name);
@@ -155,10 +210,14 @@ PyObject * Struct_vectorcall(
 		return construct_by_parameter_table(type, arguments, positional_count, keyword_names);
 	}
 
+	if (!is_exception_struct(python_class)) {
+		return construct_plain(type, arguments, positional_count, keyword_names);
+	}
+
 	PY_MOVABLE(self, NULL);
 	bool fallback_allocated = false;
 
-	if (exception_struct) {
+	{
 		PY_OWNED(positionals, PyTuple_New(positional_count));
 
 		if (positionals == NULL) {
@@ -230,16 +289,6 @@ PyObject * Struct_vectorcall(
 		if (self == NULL) {
 			return NULL;
 		}
-	} else {
-		self = python_class->tp_alloc(python_class, 0);
-
-		if (self == NULL) {
-			return NULL;
-		}
-	}
-
-	if (self == NULL) {
-		return NULL;
 	}
 
 	bind_positional(type, self, arguments, positional_count, !fallback_allocated);
@@ -276,34 +325,29 @@ PyObject * Struct_vectorcall(
 	}
 #endif
 
-	Py_ssize_t explicit_count = 0;
+	Py_ssize_t const explicit_count =
+		explicit_field_prefix(type, positional_count, keyword_names, 0);
 
-	if (exception_struct) {
-		explicit_count = explicit_field_prefix(type, positional_count, keyword_names, 0);
-
-		if (explicit_count < 0) {
-			return NULL;
-		}
+	if (explicit_count < 0) {
+		return NULL;
 	}
 
 	if (run_post_init(type, self) != RESULT_OK) {
 		return NULL;
 	}
 
-	if (exception_struct) {
 #if PY_VERSION_HEX >= 0x030B0000
-		if (
-			type->struct_group_family &&
-			(type->struct_message_index >= 0 || type->struct_exceptions_index >= 0)
-		) {
-			if (store_group_args(type, self, true) != RESULT_OK) {
-				return NULL;
-			}
-		} else
-#endif
-		if (set_exception_args_from_fields(type, self, explicit_count) != RESULT_OK) {
+	if (
+		type->struct_group_family &&
+		(type->struct_message_index >= 0 || type->struct_exceptions_index >= 0)
+	) {
+		if (store_group_args(type, self, true) != RESULT_OK) {
 			return NULL;
 		}
+	} else
+#endif
+	if (set_exception_args_from_fields(type, self, explicit_count) != RESULT_OK) {
+		return NULL;
 	}
 
 	return py_move(&self);

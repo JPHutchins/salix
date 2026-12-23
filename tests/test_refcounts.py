@@ -223,6 +223,72 @@ def test_a_construction_short_an_argument_releases_what_it_already_bound():
     assert sys.getrefcount(sentinel) == before
 
 
+@pytest.mark.parametrize("names", [("first", "nope"), ("first", "second", "nope"), ("first",)], ids="-".join)
+def test_a_construction_by_keyword_that_fails_releases_what_it_already_bound(names: tuple[str, ...]) -> None:
+    sentinel = Sentinel()
+    before = sys.getrefcount(sentinel)
+
+    with pytest.raises(TypeError, match=r"unexpected keyword argument|missing required argument"):
+        Pair(**dict.fromkeys(names, sentinel))
+
+    assert sys.getrefcount(sentinel) == before
+
+
+def test_a_construction_whose_default_fails_to_copy_releases_what_it_already_bound() -> None:
+    refusals: list[Exception] = []
+
+    class Uncopyable:
+        def __deepcopy__(self, memo: dict[int, object]) -> "Uncopyable":
+            for refusal in refusals:
+                raise refusal
+
+            return Uncopyable()
+
+    class Holder(Struct):
+        required: object
+        copied: object = [Uncopyable()]
+
+    sentinel = Sentinel()
+    before = sys.getrefcount(sentinel)
+    refusals.append(ValueError("no copy"))
+
+    with pytest.raises(ValueError, match="no copy"):
+        Holder(sentinel)
+
+    with pytest.raises(ValueError, match="no copy"):
+        Holder(required=sentinel)
+
+    refusals.clear()
+
+    assert sys.getrefcount(sentinel) == before
+
+
+def test_an_exception_struct_lets_go_of_its_arguments_before_post_init() -> None:
+    counts: list[int] = []
+
+    class Plain(Struct):
+        value: object
+
+        def __post_init__(self) -> None:
+            counts.append(sys.getrefcount(self.value))
+
+    class Raised(Struct, Exception):
+        value: object
+        __post_init__ = Plain.__post_init__
+
+    class RaisedWithoutArguments(Raised):
+        def __new__(cls, *arguments: object, **keywords: object) -> Struct:
+            return super().__new__(cls)
+
+    Plain(value=Sentinel())
+    Raised(value=Sentinel())
+    RaisedWithoutArguments(value=Sentinel())
+    RaisedWithoutArguments(Sentinel())
+
+    assert len(counts) == 4
+    assert len(set(counts)) == 1
+
+
 def test_a_rejected_class_body_releases_its_defaults():
     sentinel = Sentinel()
     before = sys.getrefcount(sentinel)

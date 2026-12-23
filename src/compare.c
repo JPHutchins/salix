@@ -47,7 +47,12 @@ static PyObject * ordering_result(PyObject * const self, PyObject * const other,
 	}
 
 	for (Py_ssize_t i = 0; i < type->struct_field_count; ++i) {
-		struct slot_pair const pair = struct_slot_pair_ref(type, self, other, i);
+		struct slot_pair const pair = struct_differing_pair_ref_from(type, self, other, &i);
+
+		if (pair.mine == NULL) {
+			break;
+		}
+
 		PY_OWNED(mine, pair.mine);
 		PY_OWNED(theirs, pair.theirs);
 		int const equal = PyObject_RichCompareBool(mine, theirs, Py_EQ);
@@ -74,7 +79,12 @@ static enum comparison values_equal(
 	PyObject * const other
 ) {
 	for (Py_ssize_t i = 0; i < type->struct_field_count; ++i) {
-		struct slot_pair const pair = struct_slot_pair_ref(type, self, other, i);
+		struct slot_pair const pair = struct_differing_pair_ref_from(type, self, other, &i);
+
+		if (pair.mine == NULL) {
+			break;
+		}
+
 		PY_OWNED(mine, pair.mine);
 		PY_OWNED(theirs, pair.theirs);
 		int const equal = PyObject_RichCompareBool(mine, theirs, Py_EQ);

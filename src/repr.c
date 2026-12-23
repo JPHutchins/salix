@@ -44,6 +44,8 @@ static int write_value_repr(repr_writer * const writer, PyObject * const value) 
 }
 #endif
 
+enum { CHARACTERS_RESERVED_PER_FIELD = 16 };
+
 static struct ascii_literal const fields_open = ASCII_LITERAL("(");
 static struct ascii_literal const fields_close = ASCII_LITERAL(")");
 static struct ascii_literal const field_separator = ASCII_LITERAL(", ");
@@ -90,13 +92,22 @@ static enum result write_struct(
 	return (write_ascii(writer, fields_close) == 0 ? RESULT_OK : RESULT_ERROR);
 }
 
+static Py_ssize_t reserved_length(StructType const * const type, PyObject * const qualname) {
+	return (
+		PyUnicode_GET_LENGTH(qualname) +
+		fields_open.length +
+		CHARACTERS_RESERVED_PER_FIELD * type->struct_field_count +
+		fields_close.length
+	);
+}
+
 #if PY_VERSION_HEX >= 0x030E0000
 static PyObject * written_repr(
 	StructType const * const type,
 	PyObject * const self,
 	PyObject * const qualname
 ) {
-	PyUnicodeWriter * const writer = PyUnicodeWriter_Create(0);
+	PyUnicodeWriter * const writer = PyUnicodeWriter_Create(reserved_length(type, qualname));
 
 	if (writer == NULL) {
 		return NULL;
@@ -120,6 +131,7 @@ static PyObject * written_repr(
 
 	_PyUnicodeWriter_Init(&writer);
 	writer.overallocate = 1;
+	writer.min_length = reserved_length(type, qualname);
 
 	if (write_struct(&writer, type, self, qualname) != RESULT_OK) {
 		_PyUnicodeWriter_Dealloc(&writer);

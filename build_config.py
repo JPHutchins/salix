@@ -27,6 +27,7 @@ BUILD: Final = BuildConfig(
         "src/construct/call.c",
         "src/construct/binding.c",
         "src/construct/replace.c",
+        "src/construct/replace_function.c",
         "src/construct/defaults.c",
         "src/construct/exceptions.c",
         "src/count_by.c",

@@ -29,7 +29,6 @@ static enum result add_struct_base(PyObject * module);
 static enum result add_frozen_instance_error(PyObject * module, struct salix_state * state);
 static PyObject * create_struct_base(PyObject * module);
 static PyObject * handoff_new(PyObject * self, PyObject * args);
-static PyObject * replace(PyObject * module, PyObject * args, PyObject * kwargs);
 static void struct_free(void * module);
 
 static PyModuleDef_Slot struct_slots[] = {
@@ -52,8 +51,8 @@ static PyMethodDef struct_functions[] = {
 	},
 	{
 		.ml_name = "replace",
-		.ml_meth = (PyCFunction)(void (*)(void)) replace,
-		.ml_flags = METH_VARARGS | METH_KEYWORDS,
+		.ml_meth = (PyCFunction)(void (*)(void)) Struct_replace_function,
+		.ml_flags = METH_FASTCALL | METH_KEYWORDS,
 		.ml_doc = "replace(instance, **changes) -- derive a copy with new field values.",
 	},
 	{
@@ -146,6 +145,7 @@ static void struct_free(void * const module) {
 	}
 
 	Py_CLEAR(state->copy_module);
+	Py_CLEAR(state->mixin_replace);
 	Py_CLEAR(state->frozen_instance_error);
 	Py_CLEAR(state->copyreg_module);
 	Py_CLEAR(state->deepcopy_tables);
@@ -214,34 +214,6 @@ static PyObject * build_handoff_machinery(struct salix_state * const state) {
 	return state->handoff_attempt;
 }
 
-static PyObject * replace(PyObject * const module, PyObject * const args, PyObject * const kwargs) {
-	PyObject * instance = NULL;
-
-	if (!PyArg_ParseTuple(args, "O:replace", &instance)) {
-		return NULL;
-	}
-
-	if (!is_struct(instance)) {
-		PyErr_Format(
-			PyExc_TypeError,
-			"replace() expects a struct, not %.200s",
-			Py_TYPE(instance)->tp_name
-		);
-
-		return NULL;
-	}
-
-	PY_OWNED(replacer, PyObject_GetAttrString((PyObject *) Py_TYPE(instance), "__replace__"));
-
-	if (replacer == NULL) {
-		return NULL;
-	}
-
-	PY_OWNED(instance_arguments, PyTuple_Pack(1, instance));
-
-	return instance_arguments != NULL ? PyObject_Call(replacer, instance_arguments, kwargs) : NULL;
-}
-
 static PyObject * handoff_new(PyObject * const self, PyObject * const args) {
 	PyObject * builder;
 	PyObject * type_args;
@@ -281,6 +253,7 @@ static int struct_exec(PyObject * const module) {
 		introspection_install(module, state) != RESULT_OK ||
 		field_specifier_install() != RESULT_OK ||
 		getter_install(module) != RESULT_OK ||
+		replace_cache_fill(state) != RESULT_OK ||
 		add_frozen_instance_error(module, state) != RESULT_OK
 	) {
 		return RESULT_ERROR;
