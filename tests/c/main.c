@@ -29,6 +29,7 @@ int main(void) {
 	copy_tests();
 	count_by_tests();
 	deepcopy_tests();
+	exception_state_tests();
 	exceptions_tests();
 	fields_tests();
 	flat_tuple_tests();

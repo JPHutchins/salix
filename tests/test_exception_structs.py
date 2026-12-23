@@ -7,7 +7,6 @@ import sys
 import zipimport
 from collections.abc import Callable
 from itertools import permutations, takewhile
-from typing import NamedTuple
 
 import pytest
 
@@ -1434,13 +1433,10 @@ def test_a_two_positional_exceptions_first_construction_binds_the_body():
 
 
 SELF_REFERENCES = {
+    "itself": (lambda error: error, lambda wrapped: wrapped),
     "in_a_list": (lambda error: [error], lambda wrapped: wrapped[0]),
     "in_a_dict": (lambda error: {"key": error}, lambda wrapped: wrapped["key"]),
 }
-
-
-class PlainReachingError(OSError):
-    path = None
 
 
 class ReachingError(OSError, Struct, frozen=False):
@@ -1450,62 +1446,17 @@ class ReachingError(OSError, Struct, frozen=False):
         return super().__new__(cls, *args)
 
 
-class ReachedFromTheCopy(NamedTuple):
-    args_reach_the_copy: bool
-    args_reach_the_original: bool
-    args_reach_a_second_copy: bool
-    second_copy_args_reach_the_second_copy: bool
-    path_reaches_the_copy: bool
-    path_reaches_the_second_copy: bool
-
-
-def reached_from_a_deepcopy(error_class: type[OSError], shape: str) -> ReachedFromTheCopy:
-    import copy
-
+@pytest.mark.parametrize("shape", SELF_REFERENCES)
+def test_a_family_payload_that_reaches_itself_deepcopies_to_its_copy(shape: str) -> None:
     wrap, unwrap = SELF_REFERENCES[shape]
-    error = error_class(2, "missing")
+    error = ReachingError(2, "missing")
     error.args = (wrap(error),)
     error.path = wrap(error)
     copied = copy.deepcopy(error)
 
-    assert len(copied.args) == 1, f"the copy's args are {copied.args!r}"
-    assert copied.path is not None, "the copy lost its path"
-
-    reached = unwrap(copied.args[0])
-
-    assert len(reached.args) == 1, f"the reached error's args are {reached.args!r}"
-
-    return ReachedFromTheCopy(
-        args_reach_the_copy=reached is copied,
-        args_reach_the_original=reached is error,
-        args_reach_a_second_copy=(
-            type(reached) is error_class and reached is not copied and reached is not error
-        ),
-        second_copy_args_reach_the_second_copy=unwrap(reached.args[0]) is reached,
-        path_reaches_the_copy=unwrap(copied.path) is copied,
-        path_reaches_the_second_copy=unwrap(copied.path) is reached,
-    )
-
-
-@pytest.mark.parametrize("error_class", [PlainReachingError, ReachingError])
-def test_a_family_payload_that_is_itself_raises_recursion_error_as_the_stdlib_does(
-    error_class: type[OSError],
-):
-    import copy
-
-    error = error_class(2, "missing")
-    error.args = (error,)
-
-    with pytest.raises(RecursionError):
-        copy.deepcopy(error)
-
-
-@pytest.mark.parametrize("shape", SELF_REFERENCES)
-def test_a_family_payload_that_reaches_itself_deepcopies_as_the_stdlib_copies_a_plain_one(shape: str):
-    expected = reached_from_a_deepcopy(PlainReachingError, shape)
-
-    assert expected.args_reach_a_second_copy
-    assert reached_from_a_deepcopy(ReachingError, shape) == expected
+    assert copied is not error
+    assert unwrap(copied.args[0]) is copied
+    assert unwrap(copied.path) is copied
 
 
 class FormatsEveryExceptionInTheMemo:

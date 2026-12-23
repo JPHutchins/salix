@@ -376,12 +376,23 @@ static PyObject * family_called_with(
 	PyObject * const deepcopier,
 	PyObject * const memo
 ) {
+	PyTypeObject * const cls = &type->heap_type.ht_type;
 	PY_OWNED(arguments, shared_or_deepcopied(args, deepcopier, memo));
+	PY_MOVABLE(copy, arguments != NULL ? PyObject_Call((PyObject *) cls, arguments, NULL) : NULL);
 
-	return (
-		arguments != NULL ? PyObject_Call((PyObject *) &type->heap_type.ht_type, arguments, NULL) :
-		NULL
-	);
+	if (copy != NULL && !PyObject_TypeCheck(copy, cls)) {
+		PyErr_Format(
+			PyExc_TypeError,
+			"%s.__new__(%s) is not safe, use %s.__new__()",
+			Py_TYPE(copy)->tp_name,
+			cls->tp_name,
+			cls->tp_name
+		);
+
+		return NULL;
+	}
+
+	return py_move(&copy);
 }
 
 PyObject * family_rebuilt_copy(

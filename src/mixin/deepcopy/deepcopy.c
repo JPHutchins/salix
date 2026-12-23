@@ -1,6 +1,7 @@
 #include <Python.h>
 
 #include "deepcopy.h"
+#include "../exception_state.h"
 #include "../../construct/construct.h"
 #include "../../owned.h"
 #include "../../result.h"
@@ -139,8 +140,8 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 	);
 
 	PY_MOVABLE(copy, (
-		type->struct_family_owned ? family_rebuilt_copy(type, self, deepcopy, memo) :
-		allocated_struct_copy(type)
+		is_exception_struct(cls) ? exception_struct_copy(type, self, deepcopy, memo) :
+		cls->tp_alloc(cls, 0)
 	));
 
 	if (copy == NULL) {
@@ -209,7 +210,7 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 		}
 	}
 
-	if (set_exception_args_from_original(type, copy, self, deepcopy, memo) != RESULT_OK) {
+	if (carry_exception_state(type, copy, self, deepcopy, memo) != RESULT_OK) {
 		return memo_failure(memo, key);
 	}
 
