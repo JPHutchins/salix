@@ -389,7 +389,11 @@ WHEEL_OPTIONS = " --no-cache" + managed("{PYTHON}")
 wheel_guard = Task(
     ISOLATED_RUN + WHEEL_OPTIONS + " --no-index --find-links ../result-wheels"
     f' --with "salix=={VERSION}"'
-    " python -c \"import salix, sysconfig; from importlib.metadata import distribution;"
+    " python -c \"import json, pathlib, platform, salix, sysconfig;"
+    " from importlib.metadata import distribution;"
+    " assert platform.python_version()"
+    " == json.loads(pathlib.Path('../nix/python-targets.json').read_text())['pythons']['{PY}']['version'],"
+    " platform.python_version();"
     " assert bool(sysconfig.get_config_var('Py_GIL_DISABLED')) == '{ABI_TAG}'.endswith('t');"
     " tags = [line for line in (distribution('salix').read_text('WHEEL') or '').splitlines()"
     " if line.startswith('Tag: ')];"
