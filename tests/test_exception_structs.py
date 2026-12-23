@@ -6,6 +6,7 @@ import shutil
 import sys
 import zipimport
 from collections.abc import Callable
+from itertools import permutations, takewhile
 from typing import NamedTuple
 
 import pytest
@@ -546,6 +547,118 @@ class Gaps(Exception, Struct, frozen=True):
 
 def test_a_gap_default_stays_out_of_args():
     assert Gaps(b=5).args == ()
+
+
+FIELD_NAMES = ("first", "second", "third")
+
+
+class ThreeFields(Exception, Struct):
+    first: object = "first default"
+    second: object = "second default"
+    third: object = "third default"
+
+
+def leading(names: tuple[str, ...], given: dict[str, object]) -> tuple[object, ...]:
+    return tuple(given[name] for name in takewhile(given.__contains__, names))
+
+
+CALLS = [
+    (positional_count, keywords)
+    for positional_count in range(len(FIELD_NAMES) + 1)
+    for keyword_count in range(len(FIELD_NAMES) - positional_count + 1)
+    for keywords in permutations(FIELD_NAMES[positional_count:], keyword_count)
+]
+
+
+@pytest.mark.parametrize(("positional_count", "keywords"), CALLS)
+@pytest.mark.parametrize("spelled", [sys.intern, lambda name: "".join([*name])])
+def test_args_are_the_given_fields_before_the_first_default(
+    spelled: Callable[[str], str], positional_count: int, keywords: tuple[str, ...]
+) -> None:
+    given = {name: f"{name} given" for name in (*FIELD_NAMES[:positional_count], *keywords)}
+    error = ThreeFields(
+        *(given[name] for name in FIELD_NAMES[:positional_count]),
+        **{spelled(name): given[name] for name in keywords},
+    )
+
+    assert error.args == leading(FIELD_NAMES, given)
+
+
+@pytest.mark.parametrize("carried_count", range(len(FIELD_NAMES) + 1))
+@pytest.mark.parametrize(
+    "keywords",
+    [keywords for positional_count, keywords in CALLS if positional_count == 0 and keywords],
+)
+def test_replaced_args_are_the_carried_and_changed_fields_before_the_first_default(
+    keywords: tuple[str, ...], carried_count: int
+) -> None:
+    carried = {name: f"{name} carried" for name in FIELD_NAMES[:carried_count]}
+    changed = {name: f"{name} changed" for name in keywords}
+
+    assert replace(ThreeFields(*carried.values()), **changed).args == leading(
+        FIELD_NAMES, carried | changed
+    )
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup arrives in 3.11")
+@pytest.mark.parametrize("keywords", list(permutations(("second", "third"))))
+def test_args_of_a_group_without_member_fields_are_its_given_fields(keywords: tuple[str, ...]) -> None:
+    class Grouped(ExceptionGroup, Struct):
+        first: object
+        second: object
+        third: object = "third default"
+
+    members = [ValueError()]
+
+    assert Grouped("message", members).args == ("message", members)
+    assert Grouped("message", **{name: name for name in keywords}).args == ("message", "second", "third")
+
+
+def in_order(names: tuple[str, ...]) -> tuple[str, ...]:
+    return names
+
+
+def backwards(names: tuple[str, ...]) -> tuple[str, ...]:
+    return names[::-1]
+
+
+def with_the_last_two_swapped(names: tuple[str, ...]) -> tuple[str, ...]:
+    return (*names[:-2], *names[:-3:-1])
+
+
+MANY_FIELDS_CALLS = [
+    (field_count, positional_count, missing)
+    for field_count in (63, 64, 65, 127, 128, 129, 200)
+    for positional_count in (0, 1, 70)
+    for missing in (None, 0, 1, 62, 63, 64, 65, 126, 127, 128, 199)
+    if positional_count < field_count and (missing is None or positional_count <= missing < field_count)
+]
+
+
+@pytest.mark.parametrize(("field_count", "positional_count", "missing"), MANY_FIELDS_CALLS)
+@pytest.mark.parametrize("ordered", [in_order, backwards, with_the_last_two_swapped])
+@pytest.mark.parametrize("spelled", [sys.intern, lambda name: "".join([*name])])
+def test_args_of_many_fields_are_the_given_fields_before_the_first_default(
+    spelled: Callable[[str], str],
+    ordered: Callable[[tuple[str, ...]], tuple[str, ...]],
+    field_count: int,
+    positional_count: int,
+    missing: int | None,
+) -> None:
+    names = tuple(f"field_{index}" for index in range(field_count))
+    many_fields = type(Struct)(
+        "ManyFields",
+        (Exception, Struct),
+        {"__annotations__": dict.fromkeys(names, object), **dict.fromkeys(names, "default")},
+    )
+    keywords = tuple(
+        name for index, name in enumerate(names) if index >= positional_count and index != missing
+    )
+    given = {name: name for name in (*names[:positional_count], *keywords)}
+
+    assert many_fields(
+        *names[:positional_count], **{spelled(name): name for name in ordered(keywords)}
+    ).args == leading(names, given)
 
 
 if sys.version_info >= (3, 11):
