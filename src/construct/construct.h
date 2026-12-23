@@ -10,6 +10,7 @@ struct field_lookup {
 	Py_ssize_t index;
 };
 
+enum result hash_names(PyObject * names);
 struct field_lookup find_field(StructType const * type, PyObject * name);
 struct field_lookup find_init_var(StructType const * type, PyObject * name);
 enum result write_slot(

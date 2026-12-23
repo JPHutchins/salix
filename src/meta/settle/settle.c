@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "../../construct/construct.h"
 #include "../../fields.h"
 #include "../meta.h"
 #include "../../mixin.h"
@@ -354,6 +355,7 @@ enum result settle_planned(
 
 	if (
 		(match_args == NULL && PyErr_Occurred()) ||
+		hash_names(plan->init_var_names) != RESULT_OK ||
 		replace_class_entry(struct_class, class_dict, "__match_args__", match_args) != RESULT_OK
 	) {
 		return RESULT_ERROR;
