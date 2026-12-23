@@ -6,6 +6,7 @@
 #include "../result.h"
 #include "../types.h"
 
+static Py_ssize_t extended_prefix(StructType const * type, Py_ssize_t prefix, PyObject * names);
 static enum result derive_members_string(PyObject * self);
 #if PY_VERSION_HEX >= 0x030B0000
 static enum result store_args_from_member_fields(
@@ -456,26 +457,60 @@ Py_ssize_t explicit_field_prefix(
 	Py_ssize_t const carried_count
 ) {
 	Py_ssize_t const keyword_count = keyword_names != NULL ? PyTuple_GET_SIZE(keyword_names) : 0;
-	Py_ssize_t prefix = 0;
+	Py_ssize_t prefix = Py_MIN(Py_MAX(positional_count, carried_count), type->struct_field_count);
+	Py_ssize_t next = 0;
 
-	while (prefix < type->struct_field_count) {
-		bool explicit = prefix < positional_count || prefix < carried_count;
+	while (
+		next < keyword_count &&
+		prefix < type->struct_field_count &&
+		(
+			PyTuple_GET_ITEM(
+				keyword_names,
+				next
+			) == PyTuple_GET_ITEM(type->struct_field_names, prefix)
+		)
+	) {
+		next += 1;
+		prefix += 1;
+	}
 
-		for (Py_ssize_t i = 0; !explicit && i < keyword_count; ++i) {
-			struct field_lookup const found = find_field(type, PyTuple_GET_ITEM(keyword_names, i));
+	return (
+		next == keyword_count || prefix == type->struct_field_count ? prefix :
+		extended_prefix(type, prefix, keyword_names)
+	);
+}
+
+static Py_ssize_t extended_prefix(
+	StructType const * const type,
+	Py_ssize_t prefix,
+	PyObject * const names
+) {
+	enum { FIELDS_PER_PASS = 63 };
+
+	for (Py_ssize_t start = prefix - FIELDS_PER_PASS; prefix - start == FIELDS_PER_PASS;) {
+		bool explicit_fields[FIELDS_PER_PASS + 1] = {};
+
+		start = prefix;
+
+		for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(names); i += 1) {
+			struct field_lookup const found = find_field(type, PyTuple_GET_ITEM(names, i));
 
 			if (found.tag == FIELD_LOOKUP_ERROR) {
 				return -1;
 			}
 
-			explicit = found.tag == FIELD_LOOKUP_FOUND && found.index == prefix;
+			if (
+				found.tag == FIELD_LOOKUP_FOUND &&
+				found.index >= start &&
+				found.index - start < FIELDS_PER_PASS
+			) {
+				explicit_fields[found.index - start] = true;
+			}
 		}
 
-		if (!explicit) {
-			break;
+		while (explicit_fields[prefix - start]) {
+			prefix += 1;
 		}
-
-		prefix += 1;
 	}
 
 	return prefix;
