@@ -663,7 +663,7 @@ static PyObject * checked_annotations(PyObject * const namespace) {
 	}
 
 	if (PyDict_Check(annotations)) {
-		return PyDict_Copy(annotations);
+		return dict_copy(annotations);
 	}
 
 	PyErr_SetString(PyExc_TypeError, "__annotations__ must be a dict");

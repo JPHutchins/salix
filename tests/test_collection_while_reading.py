@@ -152,6 +152,53 @@ def test_a_class_freed_by_a_collection_is_read_to_the_end(how: str) -> None:
     }
 
 
+@starts_a_subprocess
+@pytest.mark.parametrize(
+    ("part", "change"),
+    [
+        ("annotations", "clear"),
+        ("annotations", "grow"),
+        ("namespace", "grow"),
+        ("slots", "clear"),
+        ("slots", "freed"),
+    ],
+)
+def test_a_class_is_made_from_its_body_before_or_after_a_collection(part: str, change: str) -> None:
+    assert outcomes(f"class_body_that_changes({part!r}, {change!r})") <= {
+        "(20, 0, 20)",
+        "(20, 5000, 20)",
+        "TypeError: non-default field 'g0' follows a field with a default",
+        "TypeError: __slots__ names 'f0', which is not a field of this class; "
+        "a struct's fields are its slots, so salix would drop it -- declare it as a field, or drop __slots__",
+    }
+
+
+@starts_a_subprocess
+def test_the_only_name_in_a_class_body_outlives_a_collection() -> None:
+    assert outcomes("class_body_whose_only_slot_name_is_freed()") == {"('f0',)"}
+
+
+@starts_a_subprocess
+def test_the_names_of_a_class_body_outlive_their_own_iterator() -> None:
+    assert (
+        printed_by_a_fresh_interpreter(
+            """
+            from salix import Struct
+
+            class Names(list):
+                def __iter__(self):
+                    namespace.pop("__slots__", None)
+                    return iter(["x"])
+
+            namespace = {"__annotations__": {"x": int}, "__slots__": Names(["x"])}
+            print(type(Struct)("Made", (Struct,), namespace).__match_args__)
+            """,
+            debugs_memory=True,
+        )
+        == "('x',)"
+    )
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_reading_leaves_the_collector_as_it_was(enabled: bool) -> None:
     class Base:

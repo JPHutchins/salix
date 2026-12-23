@@ -242,6 +242,48 @@ def instance_whose_class_is_freed(how: str) -> Scenario:
     )
 
 
+def class_body_that_changes(part: str, change: str) -> Scenario:
+    names = [f"f{index}" for index in range(20)]
+    annotations: dict[str, object] = dict.fromkeys(names, object)
+    namespace: dict[str, Any] = {
+        "__module__": __name__,
+        "__annotations__": annotations,
+        "__slots__": Listed(names) if change == "freed" else [*names],
+        **dict.fromkeys(names, 1),
+    }
+
+    def clear_the_slots() -> None:
+        namespace["__slots__"].clear()
+
+    changed: dict[str, Callable[[], object]] = {
+        "annotations clear": annotations.clear,
+        "annotations grow": lambda: annotations.update(dict.fromkeys(GROWN, object)),
+        "namespace grow": lambda: namespace.update(GROWN),
+        "slots clear": clear_the_slots,
+        "slots freed": lambda: namespace.pop("__slots__", None),
+    }
+
+    return Scenario(
+        lambda: type(Struct)("Made", (Struct,), namespace),
+        changed[f"{part} {change}"],
+        lambda built: (len(built.__match_args__), len(GROWN.keys() & vars(built)), len(built.__struct_defaults__)),
+    )
+
+
+def class_body_whose_only_slot_name_is_freed() -> Scenario:
+    namespace: dict[str, object] = {
+        "__module__": __name__,
+        "__annotations__": {"f0": object},
+        "__slots__": fresh("f0"),
+    }
+
+    return Scenario(
+        lambda: type(Struct)("Made", (Struct,), namespace),
+        lambda: namespace.pop("__slots__", None),
+        lambda built: built.__match_args__,
+    )
+
+
 def group_class(**body: object) -> Any:
     return struct_class(
         "Group",

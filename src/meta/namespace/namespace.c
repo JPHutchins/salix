@@ -59,7 +59,7 @@ PyObject * build_class_namespace(
 	bool const derive_not_equal
 ) {
 	PY_OWNED(slots, build_slots(plan->new_names, adds_weakref_slot));
-	PY_MOVABLE(namespace, PyDict_Copy(original_namespace));
+	PY_MOVABLE(namespace, dict_copy(original_namespace));
 
 	if (
 		slots != NULL &&
@@ -100,11 +100,12 @@ enum result refuse_displaced_slots(
 		return PyErr_Occurred() ? RESULT_ERROR : RESULT_OK;
 	}
 
+	PY_OWNED(held_declared, held_if_allocating_collects(declared));
 	bool const carries_a_weakref_slot = options.weakref;
 
 	PY_OWNED(
 		entries,
-		PyUnicode_Check(declared) ? PyTuple_Pack(1, declared) : PySequence_Tuple(declared)
+		PyUnicode_Check(declared) ? PyTuple_Pack(1, declared) : unshared_tuple(declared)
 	);
 
 	if (entries == NULL) {
