@@ -378,6 +378,8 @@ PyObject * interned_copy(StructType const * const type) {
 }
 
 PyObject * Struct_copy(PyObject * const self, PyObject * const noargs) {
+	PY_OWNED(held_class, Py_NewRef((PyObject *) Py_TYPE(self)));
+
 	if (!is_struct(self)) {
 		return copy_delegate(
 			self,

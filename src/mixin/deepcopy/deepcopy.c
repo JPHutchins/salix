@@ -44,6 +44,8 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 		return py_move(&seeded);
 	}
 
+	PY_OWNED(held_class, Py_NewRef((PyObject *) Py_TYPE(self)));
+
 	if (!is_struct(self)) {
 		PY_MOVABLE(
 			delegated,

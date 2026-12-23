@@ -210,8 +210,11 @@ static PyObject * identities_of(
 	);
 }
 
-static PyObject * plain_struct_copy(PyObject * const tables, PyObject * const value) {
-	StructType * const type = struct_type_of(value);
+static PyObject * plain_struct_copy(
+	StructType * const type,
+	PyObject * const tables,
+	PyObject * const value
+) {
 	PyTypeObject * const cls = &type->heap_type.ht_type;
 	PyObject * const reductors = PyTuple_GET_ITEM(tables, DEEPCOPY_REDUCTORS);
 	int const unreduced = (
@@ -267,7 +270,9 @@ static PyObject * struct_of_identities(
 	PyObject * const tables,
 	PyObject * const value
 ) {
-	PyTypeObject * const cls = Py_TYPE(value);
+	StructType * const type = struct_type_of(value);
+	PyTypeObject * const cls = &type->heap_type.ht_type;
+	PY_OWNED(held_class, Py_NewRef((PyObject *) cls));
 	int const unregistered = table_entry_is(
 		PyTuple_GET_ITEM(tables, DEEPCOPY_DISPATCH),
 		cls,
@@ -288,7 +293,7 @@ static PyObject * struct_of_identities(
 		return NULL;
 	}
 
-	PY_MOVABLE(plain, plain_struct_copy(tables, value));
+	PY_MOVABLE(plain, plain_struct_copy(type, tables, value));
 
 	if (plain != NULL || PyErr_Occurred()) {
 		return py_move(&plain);
