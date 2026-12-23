@@ -1,6 +1,8 @@
 import asyncio
 import contextlib
+import functools
 import multiprocessing
+import operator
 import sys
 from collections.abc import AsyncIterator, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
@@ -9,7 +11,7 @@ from typing import Any, NoReturn
 import pytest
 from platforms import starts_a_subprocess
 
-from salix import FrozenInstanceError, Struct
+from salix import FrozenInstanceError, Struct, set_field
 
 ASSIGNED_BY_PYTHON = {
     "__traceback__": None,
@@ -18,6 +20,8 @@ ASSIGNED_BY_PYTHON = {
     "__suppress_context__": True,
     "__notes__": ["note"],
 }
+
+ASSIGNED_BY_PYTHON_ON_AN_ATTRIBUTE_ERROR = {"name": "size", "obj": ["object"]}
 
 has_notes = pytest.mark.skipif(sys.version_info < (3, 11), reason="add_note exists from 3.11")
 
@@ -30,13 +34,56 @@ class FileError(OSError, Struct):
     pass
 
 
+class ModuleMissing(ImportError, Struct):
+    pass
+
+
+class SizeMissing(AttributeError, Struct):
+    reason: str
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        set_field(self, "reason", reason)
+
+
+class RaisesInGetattr:
+    def __getattr__(self, name: str) -> NoReturn:
+        raise SizeMissing("no size")
+
+
+class RaisesInProperty:
+    @property
+    def size(self) -> NoReturn:
+        raise SizeMissing("no size")
+
+
+class RaisesInCachedProperty:
+    @functools.cached_property
+    def size(self) -> NoReturn:
+        raise SizeMissing("no size")
+
+
 class Record(Struct):
     status: int
+
+
+each_way_to_raise = pytest.mark.parametrize("raising", [RaisesInGetattr, RaisesInProperty, RaisesInCachedProperty])
 
 
 def exception_class(*, frozen: bool) -> type[Any]:
     class Twin(Exception, Struct, frozen=frozen):
         status: int
+
+    return Twin
+
+
+def attribute_error_class(*, frozen: bool) -> type[Any]:
+    class Twin(AttributeError, Struct, frozen=frozen):
+        status: int
+
+        def __init__(self, status: int) -> None:
+            super().__init__(status)
+            set_field(self, "status", status)
 
     return Twin
 
@@ -137,6 +184,69 @@ def test_a_frozen_exception_assigns_and_deletes_what_python_does_as_a_mutable_on
     assert outcome_of_deleting(frozen, name) == outcome_of_deleting(mutable, name)
 
 
+@each_way_to_raise
+def test_a_frozen_attribute_error_reaches_the_except_that_names_it(raising: type[Any]) -> None:
+    instance = raising()
+
+    with pytest.raises(SizeMissing) as caught:
+        operator.attrgetter("size")(instance)
+
+    error: Any = caught.value
+
+    assert (error.reason, error.name) == ("no size", "size")
+    assert error.obj is instance
+
+
+@each_way_to_raise
+def test_a_frozen_attribute_error_means_the_attribute_is_absent(raising: type[Any]) -> None:
+    assert getattr(raising(), "size", "default") == "default"
+    assert not hasattr(raising(), "size")
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), (ASSIGNED_BY_PYTHON | ASSIGNED_BY_PYTHON_ON_AN_ATTRIBUTE_ERROR).items()
+)
+def test_a_frozen_attribute_error_assigns_and_deletes_what_python_does_as_a_mutable_one(name: str, value: object) -> None:
+    frozen = attribute_error_class(frozen=True)(404)
+    mutable = attribute_error_class(frozen=False)(404)
+
+    assert outcome_of_deleting(frozen, name) == outcome_of_deleting(mutable, name)
+    assert outcome_of_assigning(frozen, name, value) == outcome_of_assigning(mutable, name, value) == (value,)
+    assert outcome_of_deleting(frozen, name) == outcome_of_deleting(mutable, name)
+
+
+@pytest.mark.parametrize("name", ["status", "args", "missing", "__dict__", "__class__", "names", "object"])
+def test_a_frozen_attribute_error_refuses_every_other_name(name: str) -> None:
+    error = attribute_error_class(frozen=True)(404)
+
+    assert outcome_of_assigning(error, name, 9) == (FrozenInstanceError, f"cannot assign to field {name!r}")
+    assert outcome_of_deleting(error, name) == (FrozenInstanceError, f"cannot delete field {name!r}")
+
+
+@pytest.mark.parametrize("name", ASSIGNED_BY_PYTHON_ON_AN_ATTRIBUTE_ERROR)
+@pytest.mark.parametrize("inherited", [False, True], ids=["own", "inherited"])
+def test_a_frozen_attribute_error_with_a_field_that_python_assigns_is_still_replaced(name: str, inherited: bool) -> None:
+    declaring: Any = type(Struct)(
+        "Declaring",
+        (AttributeError, Struct),
+        {"__annotations__": {name: object}, "__init__": object.__init__},
+    )
+    error = (type(Struct)("Child", (declaring,), {}) if inherited else declaring)("declared")
+
+    class Raises:
+        @property
+        def size(self) -> NoReturn:
+            raise error
+
+    assert outcome_of_assigning(error, name, 9) == (FrozenInstanceError, f"cannot assign to field {name!r}")
+    assert outcome_of_deleting(error, name) == (FrozenInstanceError, f"cannot delete field {name!r}")
+
+    with pytest.raises(FrozenInstanceError, match=f"cannot assign to field {name!r}"):
+        operator.attrgetter("size")(Raises())
+
+    assert getattr(error, name) == "declared"
+
+
 @pytest.mark.parametrize("name", ["__traceback__", "__cause__", "__context__"])
 def test_a_frozen_exception_refuses_a_wrong_value_as_a_mutable_one(name: str) -> None:
     refusal = outcome_of_assigning(exception_class(frozen=True)(404), name, "wrong")
@@ -145,14 +255,20 @@ def test_a_frozen_exception_refuses_a_wrong_value_as_a_mutable_one(name: str) ->
     assert refusal == outcome_of_assigning(exception_class(frozen=False)(404), name, "wrong")
 
 
-@pytest.mark.parametrize("name", ["status", "args", "errno", "missing", "__dict__", "__class__", "__note__"])
-@pytest.mark.parametrize("error", [HttpError(404), FileError(2, "message")], ids=["HttpError", "FileError"])
+@pytest.mark.parametrize("name", ["status", "args", "errno", "missing", "__dict__", "__class__", "__note__", "name", "obj"])
+@pytest.mark.parametrize(
+    "error",
+    [HttpError(404), FileError(2, "message"), ModuleMissing("message")],
+    ids=["HttpError", "FileError", "ModuleMissing"],
+)
 def test_a_frozen_exception_refuses_every_other_name(error: Any, name: str) -> None:
     assert outcome_of_assigning(error, name, 9) == (FrozenInstanceError, f"cannot assign to field {name!r}")
     assert outcome_of_deleting(error, name) == (FrozenInstanceError, f"cannot delete field {name!r}")
 
 
-@pytest.mark.parametrize(("name", "value"), ASSIGNED_BY_PYTHON.items())
+@pytest.mark.parametrize(
+    ("name", "value"), (ASSIGNED_BY_PYTHON | ASSIGNED_BY_PYTHON_ON_AN_ATTRIBUTE_ERROR).items()
+)
 def test_a_frozen_struct_that_is_no_exception_refuses_what_python_assigns(name: str, value: object) -> None:
     assert outcome_of_assigning(Record(1), name, value) == (
         FrozenInstanceError,
