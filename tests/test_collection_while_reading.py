@@ -84,6 +84,43 @@ def test_the_args_of_an_exception_end_before_a_field_that_a_collection_deleted(
     }
 
 
+@starts_a_subprocess
+@has_exception_groups
+@pytest.mark.parametrize("how", ["built", "mapped", "replaced"])
+def test_a_group_takes_all_or_none_of_a_list_that_a_collection_cleared(
+    how: str,
+) -> None:
+    assert outcomes(f"group_whose_list_is_cleared({how!r})") <= {"30", "0"}
+
+
+@starts_a_subprocess
+@has_exception_groups
+def test_the_message_of_a_group_is_the_one_before_or_after_a_collection() -> None:
+    assert outcomes("group_whose_message_is_replaced()") <= {
+        "['before'] (1 sub-exception)",
+        "after (1 sub-exception)",
+    }
+
+
+@starts_a_subprocess
+@has_exception_groups
+@pytest.mark.parametrize("field", ["message", "exceptions"])
+def test_the_args_of_a_group_hold_a_field_as_it_was_before_or_after_a_collection(field: str) -> None:
+    assert outcomes(f"group_whose_field_from_a_hook_is_replaced({field!r})") <= {
+        "[ValueError('before')]",
+        "[ValueError('after')]",
+    }
+
+
+@starts_a_subprocess
+@has_exception_groups
+def test_the_args_of_a_replaced_group_hold_the_exceptions_that_it_kept() -> None:
+    assert outcomes("group_whose_kept_exceptions_are_replaced()") <= {
+        "('m', [ValueError('before')])",
+        "('m', [ValueError('after')])",
+    }
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_reading_leaves_the_collector_as_it_was(enabled: bool) -> None:
     class Base:

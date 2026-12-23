@@ -120,6 +120,80 @@ def exception_whose_fields_are_deleted(how: str) -> Scenario:
     return Scenario(read[how], without(owner, "b"), lambda built: built.args)
 
 
+def group_whose_list_is_cleared(how: str) -> Scenario:
+    owner = group_class()
+    given = errors()
+    source = owner("m", [ValueError(1)])
+    read: dict[str, Callable[[], object]] = {
+        "built": lambda: owner(message="m", exceptions=given),
+        "mapped": lambda: from_mapping(owner, {"message": "m", "exceptions": given}),
+        "replaced": lambda: replace(source, exceptions=given),
+    }
+
+    return Scenario(read[how], given.clear, lambda built: len(super(owner, built).exceptions))
+
+
+def group_whose_message_is_replaced() -> Scenario:
+    owner = group_class()
+    source = owner("m", [ValueError(1)])
+    source.message = Listed(["before"])
+
+    def change() -> None:
+        for found in gc.get_objects():
+            if type(found) is owner:
+                found.message = "after"
+
+    return Scenario(
+        lambda: replace(source, exceptions=[ValueError(2)]),
+        change,
+        str,
+    )
+
+
+def group_whose_field_from_a_hook_is_replaced(field: str) -> Scenario:
+    def __post_init__(self: Any) -> None:
+        setattr(self, field, Listed([ValueError("before")]))
+
+    owner = group_class(__post_init__=__post_init__)
+
+    def change() -> None:
+        for found in gc.get_objects():
+            if type(found) is owner:
+                setattr(found, field, Listed([ValueError("after")]))
+
+    return Scenario(
+        lambda: owner(message="m", exceptions=[ValueError(1)]),
+        change,
+        lambda built: built.args[["message", "exceptions"].index(field)],
+    )
+
+
+def group_whose_kept_exceptions_are_replaced() -> Scenario:
+    owner = struct_class(
+        "Group",
+        (sys.modules["builtins"].ExceptionGroup, Struct),
+        ["message", "extra", "exceptions"],
+    )
+    source = owner("m", 1, [ValueError("source")])
+    source.exceptions = Listed([ValueError("before")])
+
+    def change() -> None:
+        for found in gc.get_objects():
+            if type(found) is owner:
+                found.exceptions = Listed([ValueError("after")])
+
+    return Scenario(lambda: replace(source, message="n"), change, lambda built: built.args)
+
+
+def group_class(**body: object) -> Any:
+    return struct_class(
+        "Group",
+        (sys.modules["builtins"].ExceptionGroup, Struct),
+        ["message", "exceptions"],
+        **body,
+    )
+
+
 def struct_class(name: str, bases: tuple[type, ...], fields: list[str], **body: object) -> Any:
     return type(Struct)(
         name,
@@ -152,5 +226,13 @@ def without(owner: type, *names: str) -> Callable[[], None]:
     return change
 
 
+def errors() -> list[object]:
+    return [ValueError(index) for index in range(30)]
+
+
 def fresh(text: str) -> str:
     return "".join([text] * 2)[len(text) :]
+
+
+class Listed(list[object]):
+    pass

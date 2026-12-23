@@ -55,7 +55,7 @@ enum result group_members_from_fields(
 	PY_MOVABLE(msg, NULL);
 
 	if (type->struct_message_index >= 0) {
-		PyObject * const bound = *struct_slot(type, self, type->struct_message_index);
+		PY_OWNED(bound, Py_XNewRef(*struct_slot(type, self, type->struct_message_index)));
 
 		msg = bound != NULL ? PyObject_Str(bound) : PyUnicode_FromString("");
 	} else if (msg_fallback != NULL) {
@@ -74,7 +74,7 @@ enum result group_members_from_fields(
 		PyObject * const bound = *struct_slot(type, self, type->struct_exceptions_index);
 
 		if (bound != NULL) {
-			excs = PyTuple_Check(bound) ? Py_NewRef(bound) : PySequence_Tuple(bound);
+			excs = PyTuple_Check(bound) ? Py_NewRef(bound) : unshared_tuple(bound);
 
 			if (excs == NULL) {
 				return RESULT_ERROR;
@@ -272,6 +272,7 @@ enum result store_group_args(
 			NULL
 		);
 		PyObject * const members = given != NULL ? given : group->excs;
+		PY_OWNED(held_members, held_if_allocating_collects(members));
 
 		if (has_exceptions && type->struct_field_count >= 2) {
 			packed = PyTuple_Pack(2, group->msg, members);
@@ -310,6 +311,8 @@ static enum result store_args_from_member_fields(
 		) :
 		NULL
 	);
+	PY_OWNED(held_message, held_if_allocating_collects(message));
+	PY_OWNED(held_exceptions, held_if_allocating_collects(exceptions));
 	PY_MOVABLE(packed, NULL);
 
 	if (message != NULL && exceptions != NULL) {
