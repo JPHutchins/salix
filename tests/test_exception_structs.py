@@ -10,7 +10,7 @@ from itertools import permutations, takewhile
 
 import pytest
 
-from salix import Struct, replace, set_field
+from salix import Struct, from_mapping, replace, set_field
 
 
 class MessageError(Exception, Struct, frozen=True):
@@ -686,6 +686,38 @@ def test_the_fallback_group_message_mirrors_the_supplied_value():
     assert str(EG(x=5)) == "5 (0 sub-exception)"
 
 
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
+@pytest.mark.parametrize(("positional_count", "keywords"), CALLS)
+def test_a_group_without_a_message_field_takes_its_message_from_the_first_of_its_args(
+    positional_count: int, keywords: tuple[str, ...]
+) -> None:
+    class Grouped(ExceptionGroup, Struct):
+        first: object = "first default"
+        second: object = "second default"
+        third: object = "third default"
+
+    values = {"first": "first given", "second": [ValueError()], "third": "third given"}
+    given = {name: values[name] for name in (*FIELD_NAMES[:positional_count], *keywords)}
+    message = given.get("first", "")
+    group = Grouped(
+        *(given[name] for name in FIELD_NAMES[:positional_count]),
+        **{name: given[name] for name in keywords},
+    )
+
+    assert group.message == message
+    assert group.args == leading(FIELD_NAMES, given)
+    assert from_mapping(Grouped, given).message == message
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
+def test_a_group_with_only_a_later_members_field_keeps_its_message_from_the_position() -> None:
+    members = [ValueError()]
+
+    assert PrefixedExceptions(members).message == str(members)
+    assert PrefixedExceptions(exceptions=members).message == ""
+    assert PrefixedExceptions(exceptions=members, flag=True).message == "True"
+
+
 if sys.version_info >= (3, 11):
     class HookEG(ExceptionGroup, Struct, frozen=False):
         x: int = 0
@@ -842,6 +874,59 @@ def test_the_family_new_receives_the_call_keywords():
 
     assert error.seen == {"x": 1}
     assert error.x == 1
+
+
+NEW_ARGUMENTS: dict[type[BaseException], tuple[object, ...]] = {
+    Exception: (),
+    ValueError: (),
+    **({ExceptionGroup: ("message", [ValueError()])} if sys.version_info >= (3, 11) else {}),
+}
+
+
+@pytest.mark.parametrize(("exception", "arguments"), NEW_ARGUMENTS.items())
+def test_a_base_with_a_new_of_its_own_receives_the_call_keywords(
+    exception: type[BaseException], arguments: tuple[object, ...]
+) -> None:
+    received: list[dict[str, object]] = []
+
+    class Receiving(exception):  # type: ignore[misc,valid-type]
+        def __new__(cls, *args: object, **keywords: object) -> object:
+            received.append(keywords)
+
+            return super().__new__(cls, *arguments)
+
+    class Built(Receiving, Struct):
+        first: int
+        second: int
+
+    built = Built(second=2, first=1)
+
+    assert received == [{"first": 1, "second": 2}]
+    assert (built.first, built.second) == (1, 2)
+
+
+@pytest.mark.parametrize("exception", NEW_ARGUMENTS)
+def test_the_keywords_are_hashed_only_for_a_base_with_a_new_of_its_own(
+    exception: type[BaseException],
+) -> None:
+    hashed: list[str] = []
+
+    class RecordsItsHash(str):
+        def __hash__(self) -> int:
+            hashed.append(str(self))
+
+            return str.__hash__(self)
+
+    class Built(exception, Struct):  # type: ignore[misc,valid-type]
+        first: int
+        second: int
+
+    row = {RecordsItsHash("first"): 1, RecordsItsHash("second"): 2}
+    hashed.clear()
+    built = Built(**row)
+
+    assert hashed == ([] if exception in (Exception, ValueError) else ["first", "second"])
+    assert (built.first, built.second) == (1, 2)
 
 
 def test_copy_arms_carry_the_family_members():

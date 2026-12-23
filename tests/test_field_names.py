@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from salix import Struct, fields, from_mapping, replace, to_dict
+from salix import Struct, fields, from_mapping, replace, set_field, to_dict
 
 
 def assembled(name: str) -> str:
@@ -229,6 +229,47 @@ def test_a_str_subclass_names_the_field_of_its_text(cls: type[Any], kind: type[s
         replace(whole, **{kind("other"): 5})
     with pytest.raises(TypeError, match="got multiple values for argument 'first'"):
         from_mapping(cls, Items([(kind("first"), 1), (kind("first"), 2)]))
+
+
+@pytest.mark.parametrize("kind", [EqualToEverything, EqualToNothing])
+def test_args_hold_the_fields_that_a_str_subclass_names(kind: type[str]) -> None:
+    pairs = [(kind(name), value) for name, value in GIVEN.items() if name != "last"]
+
+    assert from_mapping(RaisedRow, Items(pairs)).args == (1, 2, 3, 4)
+
+
+def test_args_hold_the_fields_that_a_dict_does_not_find() -> None:
+    given = {EqualToNothing(name): value for name, value in GIVEN.items() if name != "last"}
+
+    assert "first" not in given
+    assert from_mapping(RaisedRow, given).args == (1, 2, 3, 4)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup is new in 3.11")
+@pytest.mark.parametrize("own_init", [False, True])
+@pytest.mark.parametrize("kind", [EqualToEverything, EqualToNothing])
+@pytest.mark.parametrize(("name", "value"), [("message", "changed"), ("exceptions", [KeyError("changed")])])
+def test_a_str_subclass_replaces_in_a_group_what_its_text_replaces(
+    name: str, value: object, kind: type[str], own_init: bool
+) -> None:
+    class Grouped(Struct, ExceptionGroup):  # noqa: F821
+        message: str
+        exceptions: object  # type: ignore[assignment]
+
+        if own_init:
+
+            def __init__(self, message: str, exceptions: object) -> None:
+                set_field(self, "message", message)
+                set_field(self, "exceptions", exceptions)
+
+    def seen(group: Grouped) -> tuple[object, ...]:
+        members = BaseExceptionGroup.exceptions.__get__(group)  # type: ignore[attr-defined]  # noqa: F821
+
+        return str(group), group.args, group.message, group.exceptions, members
+
+    group = Grouped("original", [ValueError("original")])
+
+    assert seen(replace(group, **{kind(name): value})) == seen(replace(group, **{name: value}))
 
 
 @pytest.mark.parametrize("name", [None, 1 << 200, b"first", ("first",)])

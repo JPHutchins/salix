@@ -71,9 +71,11 @@ if sys.version_info >= (3, 11):
 
         def __init__(self, x: object, y: object) -> None: ...
 
-    GROUPS: tuple[type[Struct], ...] = (Group, OwnInitGroup)
+    GROUPS: tuple[type[Struct], ...] = (Group,)
+    OWN_INIT_GROUPS: tuple[type[Struct], ...] = (OwnInitGroup,)
 else:
     GROUPS: tuple[type[Struct], ...] = ()
+    OWN_INIT_GROUPS: tuple[type[Struct], ...] = ()
 
-NAMED_WITHOUT_USER_CODE: tuple[type[Struct], ...] = (Plain, WithInitVar)
-NAMED_WITH_USER_CODE: tuple[type[Struct], ...] = (Failure, OwnInit, OwnInitFailure, *GROUPS)
+NAMED_WITHOUT_USER_CODE: tuple[type[Struct], ...] = (Plain, WithInitVar, Failure, *GROUPS)
+NAMED_WITH_USER_CODE: tuple[type[Struct], ...] = (OwnInit, OwnInitFailure, *OWN_INIT_GROUPS)

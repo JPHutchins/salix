@@ -235,6 +235,27 @@ def test_a_key_that_changes_the_list_of_pairs_does_not_change_what_is_built(
     assert pairs != [*original]
 
 
+@pytest.mark.parametrize("struct_class", NAMED_WITHOUT_USER_CODE)
+def test_a_name_runs_no_code_of_its_own(struct_class: type[Struct]) -> None:
+    run: list[str] = []
+
+    class RecordsItsCode(str):
+        def __hash__(self) -> int:
+            run.append("__hash__")
+
+            return str.__hash__(self)
+
+        def __eq__(self, other: object) -> bool:
+            run.append("__eq__")
+
+            return str.__eq__(self, other)
+
+    built = from_mapping(struct_class, LyingItems([(RecordsItsCode("x"), 1), (RecordsItsCode("y"), 2)]))
+
+    assert built.x == 1  # type: ignore[attr-defined]
+    assert run == []
+
+
 def repeat_the_pairs(pairs: list[object]) -> None:
     pairs.extend([("y", 2)] * 1000)
 

@@ -249,18 +249,15 @@ PyObject * Struct_replace(
 				if (type->struct_group_family) {
 					PyBaseExceptionGroupObject * const source_group =
 						(PyBaseExceptionGroupObject *) self;
-					int const touched = change_names_touch(
-						type,
-						keyword_names,
-						change_count,
-						type->struct_exceptions_index
-					);
 
-					if (touched < 0) {
-						return NULL;
-					}
-
-					if (touched == 1) {
+					if (
+						change_names_touch(
+							type,
+							keyword_names,
+							change_count,
+							type->struct_exceptions_index
+						)
+					) {
 						if (
 							group_members_from_fields(
 								type,
@@ -419,18 +416,8 @@ PyObject * Struct_replace(
 #if PY_VERSION_HEX >= 0x030B0000
 	if (type->struct_group_family) {
 		PyBaseExceptionGroupObject * const source_group = (PyBaseExceptionGroupObject *) self;
-		int const touched = change_names_touch(
-			type,
-			keyword_names,
-			change_count,
-			type->struct_exceptions_index
-		);
 
-		if (touched < 0) {
-			return NULL;
-		}
-
-		if (touched == 1) {
+		if (change_names_touch(type, keyword_names, change_count, type->struct_exceptions_index)) {
 			if (
 				group_members_from_fields(
 					type,

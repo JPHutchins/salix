@@ -105,6 +105,12 @@ enum result hash_names(PyObject * const names) {
 	return RESULT_OK;
 }
 
+bool names_field(StructType const * const type, Py_ssize_t const index, PyObject * const name) {
+	PyObject * const field_name = PyTuple_GET_ITEM(type->struct_field_names, index);
+
+	return name == field_name || same_text(field_name, name);
+}
+
 struct field_lookup find_field(StructType const * const type, PyObject * const name) {
 	return find_name(type->struct_field_names, type->struct_field_count, name);
 }
