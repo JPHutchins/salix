@@ -3,6 +3,7 @@ import weakref
 
 import pytest
 from platforms import (
+    WITHOUT_CORE_DUMPS,
     printed_by_a_fresh_interpreter,
     recurses_through_c_until_recursion_error,
     starts_a_subprocess,
@@ -706,3 +707,86 @@ def test_a_deeply_nested_list_field_raises_recursion_error_like_copy_dot_deepcop
         copy.deepcopy(nested)
     with pytest.raises(RecursionError):
         copy.deepcopy(Bag(1, nested, int, Point))
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("deepcopy", ("copy.deepcopy(original, memo)", "original.__deepcopy__(memo)"))
+def test_a_deepcopy_remembers_a_list_that_its_element_removes(deepcopy: str) -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+import copy
+import gc
+import weakref
+import salix
+class Current(salix.Struct, frozen=False):
+    first: object
+class RemovesTheList:
+    def __deepcopy__(self, memo):
+        for found in gc.get_objects():
+            if type(found) is Current:
+                found.first = None
+        return 5
+class Element:
+    def __deepcopy__(self, memo):
+        return self
+original = Current([RemovesTheList(), Element()])
+alive = weakref.ref(original.first[1])
+memo = {{}}
+copied = {deepcopy}
+remembered = memo.pop(id(memo))
+memo.clear()
+del copied
+gc.collect()
+print(alive() is not None)
+""") == "True"
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("name", ("field", "slot"))
+@pytest.mark.parametrize("deepcopy", ("copy.deepcopy(original)", "original.__deepcopy__({})"))
+def test_a_deepcopy_sets_a_value_that_its_hook_deletes(name: str, deepcopy: str) -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+import copy
+import gc
+import salix
+class Base:
+    __slots__ = ("slot",)
+class Current(salix.Struct, Base, frozen=False):
+    field: object
+class DeletesItself:
+    def __deepcopy__(self, memo):
+        for found in gc.get_objects():
+            if type(found) is Current:
+                del found.{name}
+        return 5
+original = Current(1)
+original.slot = 2
+original.{name} = DeletesItself()
+print({deepcopy}.{name}, hasattr(original, "{name}"))
+""") == "5 False"
+
+
+@starts_a_subprocess
+def test_a_copied_default_sets_a_class_that_the_hash_of_its_metaclass_deletes() -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+import gc
+import salix
+class Current(salix.Struct, frozen=False):
+    field: object
+deleted = []
+class DeletesTheField(type):
+    def __hash__(cls):
+        for found in gc.get_objects():
+            if type(found) is Current and found is not default and hasattr(found, "field"):
+                del found.field
+                deleted.append(True)
+        return type.__hash__(cls)
+class Meta(type, metaclass=DeletesTheField):
+    pass
+class Held(metaclass=Meta):
+    pass
+default = Current(Held)
+class Outer(salix.Struct):
+    held: object = default
+deleted.clear()
+print(Outer().held.field is Held, deleted[:1])
+""") == "True [True]"
