@@ -437,6 +437,18 @@ int Struct_init_wrapper(
 	return type->struct_installed_init(self, arguments, keywords);
 }
 
+static PyObject * unshared_items(PyObject * const items_result) {
+	PY_OWNED(
+		sequence,
+		PySequence_Fast(items_result, "from_mapping() items() must return a sequence")
+	);
+
+	return (
+		sequence != NULL && PyList_CheckExact(items_result) ? PySequence_List(sequence) :
+		Py_XNewRef(sequence)
+	);
+}
+
 PyObject * Struct_from_mapping(PyObject * const module, PyObject * const arguments) {
 	PyObject * struct_class = NULL;
 	PyObject * values = NULL;
@@ -506,7 +518,7 @@ PyObject * Struct_from_mapping(PyObject * const module, PyObject * const argumen
 			return NULL;
 		}
 
-		items = PySequence_Fast(items_result, "from_mapping() items() must return a sequence");
+		items = unshared_items(items_result);
 
 		if (items == NULL) {
 			return NULL;

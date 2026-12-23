@@ -241,7 +241,7 @@ def test_a_name_that_is_no_str_is_refused(cls: type[Any], name: object) -> None:
 
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup is new in 3.11")
-def test_a_name_replaced_by_no_str_after_it_was_checked_is_refused() -> None:
+def test_a_name_replaced_by_no_str_after_it_was_checked_is_not_read() -> None:
     class Grouped(Struct, ExceptionGroup):  # noqa: F821
         message: str
         exceptions: object  # type: ignore[assignment]
@@ -257,5 +257,5 @@ def test_a_name_replaced_by_no_str_after_it_was_checked_is_refused() -> None:
 
     pairs: list[Any] = [(Replacing("message"), "text"), ("exceptions", [ValueError()])]
 
-    with pytest.raises(TypeError, match="keywords must be strings"):
-        from_mapping(Grouped, Items(pairs))
+    assert from_mapping(Grouped, Items(pairs)).message == "text"
+    assert pairs[1] == (None, 1)

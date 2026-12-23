@@ -1,9 +1,12 @@
 import collections
 import dataclasses
+import gc
 import re
-from collections.abc import Mapping
+import sys
+from collections.abc import Callable, Mapping
 
 import pytest
+from pairs import NAMED_WITH_USER_CODE, NAMED_WITHOUT_USER_CODE, LyingItems
 
 from salix import Struct, from_mapping, set_field
 
@@ -124,23 +127,6 @@ def test_a_body_init_is_the_construction_path():
     assert built.x == 6
 
 
-class LyingItems(Mapping[str, object]):
-    def __init__(self, items_result: object) -> None:
-        self._items_result = items_result
-
-    def __getitem__(self, key: str) -> object:
-        raise KeyError(key)
-
-    def __iter__(self):
-        return iter(())
-
-    def __len__(self) -> int:
-        return 1
-
-    def items(self):
-        return self._items_result
-
-
 def test_an_items_pair_that_is_not_a_two_tuple_is_refused():
     with pytest.raises(TypeError, match="items\\(\\) must yield \\(str, value\\) pairs"):
         from_mapping(Point, LyingItems([("x", 1, "extra"), 42]))
@@ -219,6 +205,76 @@ def test_duplicate_items_keys_are_refused_like_the_constructor():
 
     with pytest.raises(TypeError, match="multiple values for argument 'x'"):
         from_mapping(Point, DuplicateItems())
+
+
+def replace_the_second(pairs: list[object]) -> None:
+    pairs[1] = 5
+
+
+@pytest.mark.parametrize("change", [replace_the_second, list.clear], ids=["replaced", "shorter"])
+@pytest.mark.parametrize("struct_class", NAMED_WITH_USER_CODE)
+def test_a_key_that_changes_the_list_of_pairs_does_not_change_what_is_built(
+    struct_class: type[Struct], change: Callable[[list[object]], None]
+) -> None:
+    class ChangesThePairs(str):
+        def __hash__(self) -> int:
+            change(pairs)
+
+            return str.__hash__(self)
+
+        def __eq__(self, other: object) -> bool:
+            change(pairs)
+
+            return str.__eq__(self, other)
+
+    original = ((ChangesThePairs("x"), 1), ("y", 2))
+    pairs: list[object] = [*original]
+    built = from_mapping(struct_class, LyingItems(pairs))
+
+    assert (built.x, built.y) == (1, 2)  # type: ignore[attr-defined]
+    assert pairs != [*original]
+
+
+def repeat_the_pairs(pairs: list[object]) -> None:
+    pairs.extend([("y", 2)] * 1000)
+
+
+@pytest.mark.skipif(sys.version_info >= (3, 12), reason="an allocation collects garbage until 3.11")
+@pytest.mark.parametrize(
+    ("change", "refusal_after_it"),
+    [
+        (replace_the_second, "items\\(\\) must yield \\(str, value\\) pairs"),
+        (list.clear, "missing"),
+        (repeat_the_pairs, "multiple values"),
+    ],
+    ids=["replaced", "shorter", "longer"],
+)
+@pytest.mark.parametrize("struct_class", NAMED_WITHOUT_USER_CODE + NAMED_WITH_USER_CODE)
+def test_pairs_that_a_collection_changes_are_read_as_they_were_or_as_they_are(
+    struct_class: type[Struct], change: Callable[[list[object]], None], refusal_after_it: str
+) -> None:
+    def change_on_collection(phase: str, info: dict[str, int]) -> None:
+        change(pairs)
+
+    class CollectsAfterItems(LyingItems):
+        def items(self) -> object:  # type: ignore[override]
+            gc.callbacks.append(change_on_collection)
+            gc.set_threshold(1)
+
+            return pairs
+
+    original = (("x", 1), *[("y", 2)] * 200)
+    pairs: list[object] = [*original]
+    threshold = gc.get_threshold()
+
+    try:
+        with pytest.raises(TypeError, match=f"multiple values|{refusal_after_it}"):
+            from_mapping(struct_class, CollectsAfterItems(None))
+    finally:
+        gc.set_threshold(*threshold)
+        gc.callbacks.remove(change_on_collection)
+
+    assert pairs != [*original]
 
 
 def test_a_dict_mixing_non_string_and_unknown_keys_raises_strings_first():
