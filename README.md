@@ -308,6 +308,33 @@ assert group_by(getter(Call, Call.caller), calls) == {"main": (calls[0], calls[2
 assert count_by(getter(Call, Call.caller), calls) == {"main": 2, "read": 1}
 ```
 
+A getter has the type `Getter[owner, value]`. Unlike a function, it
+is not bound as a method when it is a class attribute:
+
+```python
+from typing import ClassVar
+
+from salix import Getter, Struct, getter
+
+
+class City(Struct):
+    name: str
+    population: int
+
+
+class Ranking:
+    key: ClassVar[Getter[City, int]] = getter(City, City.population)
+
+    def largest(self, cities: list[City]) -> City:
+        return max(cities, key=self.key)
+
+
+assert Ranking().largest([City("Turku", 200), City("Oulu", 210)]) == City("Oulu", 210)
+```
+
+Type checkers accept a function under that annotation too, but the function
+would be bound. Assign only what `getter()` returns.
+
 ## Caching a computed value
 
 `functools.cached_property` caches into an instance `__dict__`; a struct has

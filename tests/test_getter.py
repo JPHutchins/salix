@@ -1,14 +1,18 @@
+import copy
 import gc
 import pickle
 import sys
 import sysconfig
 import weakref
+from collections.abc import Callable
+from functools import cached_property
 from operator import attrgetter
-from typing import Generic, TypeVar
+from types import new_class
+from typing import ClassVar, Generic, TypeVar, get_args, get_origin, get_type_hints
 
 import pytest
 
-from salix import Struct, field, getter, set_field
+from salix import Getter, Struct, field, getter, set_field
 
 T = TypeVar("T")
 
@@ -279,10 +283,91 @@ def test_only_getter_makes_a_getter():
         type("Derived", (made,), {})
 
 
+def test_the_type_of_a_getter_is_public() -> None:
+    assert type(getter(Node, Node.name)) is Getter
+    assert isinstance(getter(Node, Node.name), Getter)
+    assert not isinstance(attrgetter("name"), Getter)
+
+
+def test_the_type_keeps_its_own_names() -> None:
+    assert (Getter.__module__, Getter.__name__, Getter.__qualname__) == ("salix", "Getter", "Getter")
+    assert pickle.loads(pickle.dumps(Getter)) is Getter
+
+
+def test_the_type_takes_the_owner_and_the_value() -> None:
+    assert get_origin(Getter[Node, str]) is Getter
+    assert get_args(Getter[Node, str]) == (Node, str)
+    assert Getter[Node, T][str] == Getter[Node, str]
+
+
+def test_a_subscripted_getter_makes_no_getter() -> None:
+    with pytest.raises(TypeError):
+        Getter[Node, str](Node, Node.name)
+
+    with pytest.raises(TypeError):
+        new_class("Derived", (Getter[Node, str],))
+
+
+class Table(Struct):
+    key: Getter[Node, str] = getter(Node, Node.name)
+    size: ClassVar[Getter[Node, int]] = getter(Node, Node.size)
+
+
+def test_a_struct_holds_a_getter_in_a_field_and_in_a_class_variable() -> None:
+    assert Table._struct_fields_ == ("key",)
+    assert Table().key(Node("a", 1)) == "a"
+    assert Table().size(Node("a", 1)) == 1
+    assert get_type_hints(Table) == {"key": Getter[Node, str], "size": ClassVar[Getter[Node, int]]}
+
+
 @pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))
 def test_a_getter_cannot_be_pickled(protocol):
     with pytest.raises(TypeError, match="cannot pickle"):
         pickle.dumps(getter(Node, Node.name), protocol)
+
+
+@pytest.mark.parametrize("copied", [copy.copy, copy.deepcopy])
+def test_a_copy_of_a_getter_is_the_getter(copied: Callable[[object], object]) -> None:
+    name = getter(Node, Node.name)
+
+    assert copied(name) is name
+
+
+def test_a_deep_copy_keeps_the_getters_inside_it() -> None:
+    class Writable(Struct, frozen=False):
+        key: object
+
+    name = getter(Node, Node.name)
+    writable = Writable(name)
+
+    assert copy.deepcopy([name])[0] is name
+    assert copy.deepcopy(writable) is not writable
+    assert copy.deepcopy(writable).key is name
+
+
+def test_a_getter_names_its_module() -> None:
+    name = getter(Node, Node.name)
+
+    assert name.__module__ == "salix"
+
+    with pytest.raises(AttributeError):
+        name.__module__ = "elsewhere"
+
+
+def test_a_getter_computes_a_cached_property() -> None:
+    class Unslotted:
+        pass
+
+    class Named(Struct, Unslotted):
+        name: list[str]
+
+    class Cached(Named):
+        first = cached_property(getter(Named, Named.name))
+
+    cached = Cached(["a"])
+
+    assert cached.first is cached.name
+    assert vars(cached) == {"first": ["a"]}
 
 
 @pytest.mark.parametrize("through", ["owner", "field"])
@@ -333,7 +418,7 @@ def test_a_getter_releases_what_it_took():
     watched = (Local, declared, value, item, unset)
 
     def rounds():
-        read = getter(Local, declared)
+        read = copy.deepcopy(copy.copy(getter(Local, declared)))
 
         for wrong in (unset, 3):
             with pytest.raises((AttributeError, TypeError)):
