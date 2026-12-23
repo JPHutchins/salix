@@ -8,12 +8,14 @@ from collections.abc import Callable, Iterable
 from itertools import islice
 
 import pytest
+from pairs import NAMED_WITH_USER_CODE, NAMED_WITHOUT_USER_CODE, LyingItems
 
 from salix import (
     Struct,
     count_by,
     fields,
     flat_tuple,
+    from_mapping,
     getter,
     group_by,
     preorder,
@@ -854,3 +856,24 @@ def test_a_class_is_unusable_from_another_thread_until_it_has_finished_being_cre
             complete_or_refused(lambda cls=cls: cls.__struct_annotations__, (int,))
 
     run_in_roles((write, read))
+
+
+@pytest.mark.parametrize("struct_class", NAMED_WITHOUT_USER_CODE + NAMED_WITH_USER_CODE)
+def test_a_list_of_pairs_is_safe_to_read_while_another_thread_changes_it(struct_class: type[Struct]) -> None:
+    pairs: list[object] = [("x", 1), ("y", 2)]
+
+    def write() -> None:
+        for _ in range(ITERATIONS):
+            pairs[-1] = 5
+            pairs[-1] = ("y", 2)
+            pairs.append(5)
+            pairs.pop()
+
+    def read() -> None:
+        for _ in range(ITERATIONS):
+            try:
+                assert from_mapping(struct_class, LyingItems(pairs)).x == 1  # type: ignore[attr-defined]
+            except TypeError as refused:
+                assert "items() must yield (str, value) pairs" in str(refused)
+
+    run_in_roles((write,) + (read,) * (THREADS - 1))
