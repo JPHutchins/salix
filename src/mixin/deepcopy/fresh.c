@@ -86,7 +86,7 @@ static PyObject * dict_of_identities(PyObject * const tables, PyObject * const v
 		return NULL;
 	}
 
-	PY_MOVABLE(copied, PyDict_Copy(value));
+	PY_MOVABLE(copied, dict_copy(value));
 
 	return copied != NULL ? proven_copy(&copied, every_entry_keeps_identity(tables, copied)) : NULL;
 }

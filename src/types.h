@@ -6,6 +6,7 @@
 
 #include "meta.h"
 #include "options.h"
+#include "owned.h"
 #include "result.h"
 
 #if PY_VERSION_HEX < 0x030C0000
@@ -405,7 +406,7 @@ static inline int struct_dict_copy_merged(
 	PyObject * const source_dict,
 	PyObject * const destination
 ) {
-	PyObject * const copied = PyDict_Copy(source_dict);
+	PyObject * const copied = dict_copy(source_dict);
 
 	if (copied == NULL) {
 		return -1;

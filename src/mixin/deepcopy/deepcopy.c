@@ -195,7 +195,7 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 	}
 
 	if (dict != NULL) {
-		PY_OWNED(snapshot, PyDict_Copy(dict));
+		PY_OWNED(snapshot, dict_copy(dict));
 
 		if (snapshot == NULL) {
 			return memo_failure(memo, key);

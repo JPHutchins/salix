@@ -1,3 +1,4 @@
+import copy
 import gc
 import sys
 from collections.abc import Callable, Iterator
@@ -183,6 +184,39 @@ def group_whose_kept_exceptions_are_replaced() -> Scenario:
                 found.exceptions = Listed([ValueError("after")])
 
     return Scenario(lambda: replace(source, message="n"), change, lambda built: built.args)
+
+
+def instance_whose_dict_changes(how: str, change: str) -> Scenario:
+    class Open:
+        pass
+
+    source = struct_class("Carries", (Open, Struct), ["a"])(1)
+    source.first, source.second = fresh("first"), fresh("second")
+    read: dict[str, Callable[[], object]] = {
+        "replace": lambda: replace(source, a=2),
+        "copy": lambda: copy.copy(source),
+        "deepcopy": lambda: copy.deepcopy(source),
+    }
+
+    return Scenario(
+        read[how],
+        source.__dict__.clear if change == "clear" else lambda: source.__dict__.update(GROWN),
+        lambda built: [
+            *sorted({*vars(built)} - GROWN.keys()),
+            str(len(GROWN.keys() & vars(built))),
+        ],
+    )
+
+
+def default_dict_that_changes(change: str) -> Scenario:
+    owner = struct_class("Defaulted", (Struct,), ["a"], a={str(index): index for index in range(30)})
+    default = owner.__struct_defaults__[0]
+
+    return Scenario(
+        owner,
+        default.clear if change == "clear" else lambda: default.update(GROWN),
+        lambda built: (len(built.a), len([*built.a])),
+    )
 
 
 def group_class(**body: object) -> Any:

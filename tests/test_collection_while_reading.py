@@ -121,6 +121,23 @@ def test_the_args_of_a_replaced_group_hold_the_exceptions_that_it_kept() -> None
     }
 
 
+@starts_a_subprocess
+@pytest.mark.parametrize("change", ["clear", "grow"])
+@pytest.mark.parametrize("how", ["replace", "copy", "deepcopy"])
+def test_an_instance_dict_changed_by_a_collection_is_copied_whole(how: str, change: str) -> None:
+    assert outcomes(f"instance_whose_dict_changes({how!r}, {change!r})") <= {
+        "['first', 'second', '0']",
+        "['0']",
+        "['first', 'second', '5000']",
+    }
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("change", ["clear", "grow"])
+def test_a_default_dict_changed_by_a_collection_is_copied_whole(change: str) -> None:
+    assert outcomes(f"default_dict_that_changes({change!r})") <= {"(30, 30)", "(0, 0)", "(5030, 5030)"}
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 def test_reading_leaves_the_collector_as_it_was(enabled: bool) -> None:
     class Base:
