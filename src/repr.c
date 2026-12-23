@@ -83,10 +83,14 @@ static enum result write_struct(
 		return RESULT_ERROR;
 	}
 
-	for (Py_ssize_t i = 0; i < type->struct_field_count; i += 1) {
+	for (Py_ssize_t i = 0; struct_has_type(self, type) && i < type->struct_field_count; i += 1) {
 		if (write_field(writer, type, self, i) != RESULT_OK) {
 			return RESULT_ERROR;
 		}
+	}
+
+	if (struct_kept_class(type, self) != RESULT_OK) {
+		return RESULT_ERROR;
 	}
 
 	return (write_ascii(writer, fields_close) == 0 ? RESULT_OK : RESULT_ERROR);

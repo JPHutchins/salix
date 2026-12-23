@@ -103,6 +103,15 @@ static PyObject * replace_with_init_vars(
 	);
 }
 
+static bool replacing_can_run_user_code(StructType * const type) {
+	return (
+		type->struct_own_init ||
+		type->struct_post_init != NULL ||
+		type->struct_init_var_count > 0 ||
+		is_exception_struct(&type->heap_type.ht_type)
+	);
+}
+
 PyObject * Struct_replace(
 	PyObject * const self,
 	PyObject * const * const arguments,
@@ -127,6 +136,7 @@ PyObject * Struct_replace(
 	}
 
 	StructType * const type = struct_type_of(self);
+	PY_OWNED(held_class, replacing_can_run_user_code(type) ? Py_NewRef((PyObject *) type) : NULL);
 	Py_ssize_t const change_count = keyword_names != NULL ? PyTuple_GET_SIZE(keyword_names) : 0;
 
 	if (type->struct_cannot_create) {
