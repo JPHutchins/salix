@@ -535,3 +535,69 @@ def test_a_property_reaches_the_signature_of_the_fields_through_super() -> None:
             return super().__signature__
 
     assert str(Built(1).__signature__) == "(x: int)"
+
+
+def initialises(self: object, *own: object) -> None:
+    pass
+
+
+SIGNED = {"__signature__": renamed_signature()}
+INITIALISED = {"__init__": initialises}
+UNSIGNED = {"__signature__": None}
+
+
+@pytest.mark.parametrize("root", (object, Exception))
+@pytest.mark.parametrize(
+    "bodies",
+    (
+        ({}, SIGNED | INITIALISED),
+        (SIGNED | INITIALISED,),
+        (SIGNED, INITIALISED),
+        ({}, SIGNED, INITIALISED),
+        ({}, {}, SIGNED | INITIALISED),
+    ),
+)
+def test_a_signature_no_later_than_the_init_answers_as_on_a_plain_class(
+    root: type, bodies: tuple[dict[str, object], ...]
+) -> None:
+    body, *bases = bodies
+    struct, plain = struct_and_plain_class(
+        tuple(type("Base", (root,), dict(base)) for base in bases), **body
+    )
+
+    assert struct.__signature__ == plain.__signature__ == renamed_signature()
+    assert inspect.signature(struct) == inspect.signature(plain)
+
+
+@pytest.mark.parametrize(
+    "bodies",
+    (
+        (INITIALISED, SIGNED),
+        (INITIALISED, SIGNED | INITIALISED),
+        ({}, INITIALISED, SIGNED),
+        (UNSIGNED | INITIALISED, SIGNED),
+        ({}, UNSIGNED | INITIALISED, SIGNED),
+    ),
+)
+def test_an_init_ahead_of_the_signature_answers(bodies: tuple[dict[str, object], ...]) -> None:
+    body, *bases = bodies
+    built = struct_and_plain_class(tuple(type("Base", (), dict(base)) for base in bases), **body).struct
+
+    with pytest.raises(AttributeError, match="own __init__"):
+        _ = built.__signature__
+
+    assert list(inspect.signature(built).parameters) == ["own"]
+
+
+def test_none_beside_no_init_goes_on_to_the_signature_beside_one() -> None:
+    built = struct_and_plain_class(
+        (type("First", (), dict(UNSIGNED)), type("Second", (), SIGNED | INITIALISED))
+    ).struct
+
+    assert inspect.signature(built) == renamed_signature()
+
+
+def test_a_struct_with_a_signature_beside_its_init_hands_it_down() -> None:
+    base = type(Struct)("Base", (Struct,), SIGNED | INITIALISED)
+
+    assert inspect.signature(type(Struct)("Built", (base,), {})) == renamed_signature()

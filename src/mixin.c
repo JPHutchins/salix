@@ -21,6 +21,7 @@ static PyObject * Struct_delete_attribute(PyObject * self, PyObject * name);
 static PyObject * Struct_get_signature(PyObject * self, void * closure);
 static bool refuses_to_be_read(StructType const * type);
 static PyObject * inherited_signature(StructType * type, PyObject * name);
+static int defines_init(PyObject * entry);
 static PyObject * signature_bound_in(PyObject * entry, PyObject * name, StructType * type);
 static PyObject * signature_of_fields(StructType * type);
 static PyObject * Struct_get_field_names(PyObject * self, void * closure);
@@ -228,7 +229,7 @@ PyObject * StructMeta_get_signature(PyObject * const self, void * const closure)
 		return NULL;
 	}
 
-	PY_MOVABLE(inherited, type->struct_own_init ? NULL : inherited_signature(type, name));
+	PY_MOVABLE(inherited, inherited_signature(type, name));
 
 	return inherited != NULL || PyErr_Occurred() ? py_move(&inherited) : signature_of_fields(type);
 }
@@ -275,6 +276,10 @@ static PyObject * inherited_signature(StructType * const type, PyObject * const 
 		i < PyTuple_GET_SIZE(mro) && PyTuple_GET_ITEM(mro, i) != (PyObject *) &StructMixin_Type;
 		i += 1
 	) {
+		if (type->struct_own_init && defines_init(PyTuple_GET_ITEM(mro, i - 1)) != 0) {
+			return NULL;
+		}
+
 		PY_MOVABLE(signature, signature_bound_in(PyTuple_GET_ITEM(mro, i), name, type));
 
 		if (signature != NULL || PyErr_Occurred()) {
@@ -283,6 +288,12 @@ static PyObject * inherited_signature(StructType * const type, PyObject * const 
 	}
 
 	return NULL;
+}
+
+static int defines_init(PyObject * const entry) {
+	PY_OWNED(dict, struct_type_dict((PyTypeObject *) entry));
+
+	return dict != NULL ? dict_has_string(dict, "__init__") : 0;
 }
 
 static PyObject * signature_bound_in(
