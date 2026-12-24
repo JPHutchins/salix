@@ -1,0 +1,91 @@
+--- a/src/preorder.c
++++ b/src/preorder.c
+@@ -32,8 +32,9 @@
+ static enum result open_level(PreorderObject * walk);
+ static bool is_empty(PyObject * found);
+ static PyObject * children_of(PyObject * children, PyObject * item);
++static PyObject * call_function(PyObject * function, PyObject * item);
+ static PyObject * call_within_the_recursion_limit(PyObject * function, PyObject * item);
+-static enum result append_level(PreorderObject * walk, PyObject * parent, PyObject * found);
++static enum result append_level(PreorderObject * walk, PyObject * * parent, PyObject * * found);
+ static enum result reserve_level(PreorderObject * walk);
+ static PyObject * take_from_levels(PreorderObject * walk);
+ static PyObject * take_from_level(struct level * level);
+@@ -112,18 +113,18 @@
+ }
+ 
+ static enum result open_level(PreorderObject * const walk) {
+-	PY_OWNED(latest, py_move(&walk->latest));
++	PY_MOVABLE(latest, py_move(&walk->latest));
+ 
+ 	if (latest == NULL) {
+ 		return RESULT_OK;
+ 	}
+ 
+-	PY_OWNED(found, children_of(walk->children, latest));
++	PY_MOVABLE(found, children_of(walk->children, latest));
+ 
+ 	return (
+ 		found == NULL ? RESULT_ERROR :
+ 		is_empty(found) ? RESULT_OK :
+-		append_level(walk, latest, found)
++		append_level(walk, &latest, &found)
+ 	);
+ }
+ 
+@@ -136,14 +137,21 @@
+ 
+ static PyObject * children_of(PyObject * const children, PyObject * const item) {
+ 	return (
+-		Py_IS_TYPE(
+-			children,
+-			&Getter_Type
+-		) || PyFunction_Check(children) ? read_or_call(children, item) :
++		Py_IS_TYPE(children, &Getter_Type) ? getter_read((GetterObject const *) children, item) :
++		PyFunction_Check(children) ? call_function(children, item) :
+ 		call_within_the_recursion_limit(children, item)
+ 	);
+ }
+ 
++static PyObject * call_function(PyObject * const function, PyObject * const item) {
++	return ((PyFunctionObject const *) function)->vectorcall(
++		function,
++		(PyObject * const[]){item},
++		1,
++		NULL
++	);
++}
++
+ static PyObject * call_within_the_recursion_limit(
+ 	PyObject * const function,
+ 	PyObject * const item
+@@ -161,13 +169,13 @@
+ 
+ static enum result append_level(
+ 	PreorderObject * const walk,
+-	PyObject * const parent,
+-	PyObject * const found
++	PyObject * * const parent,
++	PyObject * * const found
+ ) {
+-	PY_OWNED(
++	PY_MOVABLE(
+ 		items,
+-		PyTuple_CheckExact(found) || PyList_CheckExact(found) ? Py_NewRef(found) :
+-		PyObject_GetIter(found)
++		PyTuple_CheckExact(*found) || PyList_CheckExact(*found) ? py_move(found) :
++		PyObject_GetIter(*found)
+ 	);
+ 
+ 	if (items == NULL || PyErr_CheckSignals() != 0 || reserve_level(walk) != RESULT_OK) {
+@@ -175,8 +183,8 @@
+ 	}
+ 
+ 	walk->levels[walk->size] = (struct level){
+-		.parent = Py_NewRef(parent),
+-		.items = Py_NewRef(items),
++		.parent = py_move(parent),
++		.items = py_move(&items),
+ 	};
+ 	walk->size += 1;
+ 

@@ -1,0 +1,100 @@
+--- a/src/preorder.c
++++ b/src/preorder.c
+@@ -19,6 +19,7 @@
+ 	PyObject * children;
+ 	PyObject * root;
+ 	PyObject * latest;
++	PyObject * latest_in_tuple;
+ 	struct level * levels;
+ 	Py_ssize_t size;
+ 	Py_ssize_t capacity;
+@@ -30,8 +31,11 @@
+ static PyObject * preorder(PyObject * children, PyObject * root);
+ static PyObject * take_next(PreorderObject * walk);
+ static enum result open_level(PreorderObject * walk);
++static enum result open_level_of(PreorderObject * walk, PyObject * latest);
+ static bool is_empty(PyObject * found);
++static bool reads_a_tuple(PreorderObject const * walk);
+ static PyObject * children_of(PyObject * children, PyObject * item);
++static PyObject * call_function(PyObject * function, PyObject * item);
+ static PyObject * call_within_the_recursion_limit(PyObject * function, PyObject * item);
+ static enum result append_level(PreorderObject * walk, PyObject * parent, PyObject * found);
+ static enum result reserve_level(PreorderObject * walk);
+@@ -68,6 +72,7 @@
+ 	walk->children = Py_NewRef(children);
+ 	walk->root = Py_NewRef(root);
+ 	walk->latest = NULL;
++	walk->latest_in_tuple = NULL;
+ 	walk->levels = NULL;
+ 	walk->size = 0;
+ 	walk->capacity = 0;
+@@ -106,18 +111,30 @@
+ 		NULL
+ 	);
+ 
+-	walk->latest = Py_XNewRef(item);
++	if (item != NULL && reads_a_tuple(walk)) {
++		walk->latest_in_tuple = item;
++	} else {
++		walk->latest = Py_XNewRef(item);
++	}
+ 
+ 	return item;
+ }
+ 
+ static enum result open_level(PreorderObject * const walk) {
++	if (walk->latest_in_tuple != NULL) {
++		return open_level_of(walk, py_move(&walk->latest_in_tuple));
++	}
++
+ 	PY_OWNED(latest, py_move(&walk->latest));
+ 
+-	if (latest == NULL) {
+-		return RESULT_OK;
+-	}
++	return latest == NULL ? RESULT_OK : open_level_of(walk, latest);
++}
+ 
++static bool reads_a_tuple(PreorderObject const * const walk) {
++	return walk->size > 0 && PyTuple_CheckExact(walk->levels[walk->size - 1].items);
++}
++
++static enum result open_level_of(PreorderObject * const walk, PyObject * const latest) {
+ 	PY_OWNED(found, children_of(walk->children, latest));
+ 
+ 	return (
+@@ -136,14 +153,21 @@
+ 
+ static PyObject * children_of(PyObject * const children, PyObject * const item) {
+ 	return (
+-		Py_IS_TYPE(
+-			children,
+-			&Getter_Type
+-		) || PyFunction_Check(children) ? read_or_call(children, item) :
++		Py_IS_TYPE(children, &Getter_Type) ? getter_read((GetterObject const *) children, item) :
++		PyFunction_Check(children) ? call_function(children, item) :
+ 		call_within_the_recursion_limit(children, item)
+ 	);
+ }
+ 
++static PyObject * call_function(PyObject * const function, PyObject * const item) {
++	return ((PyFunctionObject const *) function)->vectorcall(
++		function,
++		(PyObject * const[]){item},
++		1,
++		NULL
++	);
++}
++
+ static PyObject * call_within_the_recursion_limit(
+ 	PyObject * const function,
+ 	PyObject * const item
+@@ -275,6 +299,8 @@
+ }
+ 
+ static void release_all(PreorderObject * const walk) {
++	walk->latest_in_tuple = NULL;
++
+ 	while (walk->size > 0) {
+ 		drop_last_level(walk);
+ 	}

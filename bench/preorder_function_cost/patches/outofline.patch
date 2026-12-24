@@ -1,0 +1,15 @@
+--- a/src/preorder.c
++++ b/src/preorder.c
+@@ -33,7 +33,11 @@
+ static bool is_empty(PyObject * found);
+ static PyObject * children_of(PyObject * children, PyObject * item);
+ static PyObject * call_within_the_recursion_limit(PyObject * function, PyObject * item);
+-static enum result append_level(PreorderObject * walk, PyObject * parent, PyObject * found);
++__attribute__((noinline)) static enum result append_level(
++	PreorderObject * walk,
++	PyObject * parent,
++	PyObject * found
++);
+ static enum result reserve_level(PreorderObject * walk);
+ static PyObject * take_from_levels(PreorderObject * walk);
+ static PyObject * take_from_level(struct level * level);

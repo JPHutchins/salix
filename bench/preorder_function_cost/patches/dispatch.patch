@@ -1,0 +1,15 @@
+--- a/src/preorder.c
++++ b/src/preorder.c
+@@ -136,10 +136,8 @@
+ 
+ static PyObject * children_of(PyObject * const children, PyObject * const item) {
+ 	return (
+-		Py_IS_TYPE(
+-			children,
+-			&Getter_Type
+-		) || PyFunction_Check(children) ? read_or_call(children, item) :
++		Py_IS_TYPE(children, &Getter_Type) ? getter_read((GetterObject const *) children, item) :
++		PyFunction_Check(children) ? PyObject_CallOneArg(children, item) :
+ 		call_within_the_recursion_limit(children, item)
+ 	);
+ }

@@ -1,0 +1,36 @@
+--- a/src/preorder.c
++++ b/src/preorder.c
+@@ -32,6 +32,7 @@
+ static enum result open_level(PreorderObject * walk);
+ static bool is_empty(PyObject * found);
+ static PyObject * children_of(PyObject * children, PyObject * item);
++static PyObject * call_function(PyObject * function, PyObject * item);
+ static PyObject * call_within_the_recursion_limit(PyObject * function, PyObject * item);
+ static enum result append_level(PreorderObject * walk, PyObject * parent, PyObject * found);
+ static enum result reserve_level(PreorderObject * walk);
+@@ -136,14 +137,21 @@
+ 
+ static PyObject * children_of(PyObject * const children, PyObject * const item) {
+ 	return (
+-		Py_IS_TYPE(
+-			children,
+-			&Getter_Type
+-		) || PyFunction_Check(children) ? read_or_call(children, item) :
++		Py_IS_TYPE(children, &Getter_Type) ? getter_read((GetterObject const *) children, item) :
++		PyFunction_Check(children) ? call_function(children, item) :
+ 		call_within_the_recursion_limit(children, item)
+ 	);
+ }
+ 
++static PyObject * call_function(PyObject * const function, PyObject * const item) {
++	return ((PyFunctionObject const *) function)->vectorcall(
++		function,
++		(PyObject * const[]){item},
++		1,
++		NULL
++	);
++}
++
+ static PyObject * call_within_the_recursion_limit(
+ 	PyObject * const function,
+ 	PyObject * const item
