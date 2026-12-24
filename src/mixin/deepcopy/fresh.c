@@ -153,7 +153,7 @@ static PyObject * set_of_identities(PyObject * const tables, PyObject * const va
 }
 
 static int hook_defined_outside_the_mixin(PyTypeObject * const cls, PyObject * const hook_name) {
-	PyObject * const mro = cls->tp_mro;
+	PY_OWNED(mro, Py_NewRef(cls->tp_mro));
 
 	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); i += 1) {
 		PyTypeObject * const entry = (PyTypeObject *) PyTuple_GET_ITEM(mro, i);
