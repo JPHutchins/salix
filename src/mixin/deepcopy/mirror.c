@@ -123,20 +123,15 @@ static enum result keep_alive(PyObject * const memo, PyObject * const original) 
 }
 
 enum deep_route route_of(PyObject * const tables, PyObject * const value) {
+	PY_OWNED(cls, Py_NewRef((PyObject *) Py_TYPE(value)));
 	PyObject * const atomic_types = PyTuple_GET_ITEM(tables, DEEPCOPY_ATOMIC_TYPES);
-	int const atomic = (
-		atomic_types != Py_None ? PySet_Contains(atomic_types, (PyObject *) Py_TYPE(value)) :
-		0
-	);
+	int const atomic = atomic_types != Py_None ? PySet_Contains(atomic_types, cls) : 0;
 
 	if (atomic != 0) {
 		return atomic > 0 ? DEEP_ROUTE_ATOMIC : DEEP_ROUTE_ERROR;
 	}
 
-	PY_OWNED(
-		copier,
-		dict_value_ref(PyTuple_GET_ITEM(tables, DEEPCOPY_DISPATCH), (PyObject *) Py_TYPE(value))
-	);
+	PY_OWNED(copier, dict_value_ref(PyTuple_GET_ITEM(tables, DEEPCOPY_DISPATCH), cls));
 
 	return (
 		copier == NULL && PyErr_Occurred() ? DEEP_ROUTE_ERROR :
@@ -226,17 +221,35 @@ static PyObject * deep_list(
 	);
 }
 
-PyObject * deep_value(PyObject * const tables, PyObject * const memo, PyObject * const value) {
-	enum deep_route const route = route_of(tables, value);
+PyObject * deep_value(
+	PyObject * const deepcopy,
+	PyObject * const mirrored,
+	PyObject * const memo,
+	PyObject * const value
+) {
+	PY_MOVABLE(held, Py_NewRef(value));
 
-	if (route != DEEP_ROUTE_LIST) {
-		return deep_element(tables, memo, value, route);
+	if (mirrored == NULL) {
+		return PyObject_CallFunctionObjArgs(deepcopy, held, memo, NULL);
 	}
 
-	PY_OWNED(held_list, Py_NewRef(value));
-	PY_MOVABLE(found, remembered(memo, value));
+	enum deep_route const route = route_of(mirrored, held);
 
-	return found != NULL || PyErr_Occurred() ? py_move(&found) : deep_list(tables, memo, value);
+	switch (route) {
+		case DEEP_ROUTE_ERROR:
+			return NULL;
+		case DEEP_ROUTE_ATOMIC:
+			return py_move(&held);
+		case DEEP_ROUTE_ITSELF:
+		case DEEP_ROUTE_COPY_MODULE:
+			return deep_element(mirrored, memo, held, route);
+		case DEEP_ROUTE_LIST:
+			break;
+	}
+
+	PY_MOVABLE(found, remembered(memo, held));
+
+	return found != NULL || PyErr_Occurred() ? py_move(&found) : deep_list(mirrored, memo, held);
 }
 
 #ifdef TESTING

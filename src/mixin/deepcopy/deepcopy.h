@@ -25,7 +25,7 @@ enum memo_none_entry {
 PyObject * deepcopy_tables(struct salix_state state[static 1], PyObject * deepcopy);
 enum deep_route route_of(PyObject * tables, PyObject * value);
 PyObject * remembered(PyObject * memo, PyObject * value);
-PyObject * deep_value(PyObject * tables, PyObject * memo, PyObject * value);
+PyObject * deep_value(PyObject * deepcopy, PyObject * mirrored, PyObject * memo, PyObject * value);
 
 static inline enum keeps_identity route_keeps_identity(enum deep_route const route) {
 	switch (route) {

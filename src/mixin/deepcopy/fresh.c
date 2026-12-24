@@ -5,7 +5,9 @@
 #include "../../types.h"
 
 static enum keeps_identity item_keeps_identity(PyObject * const tables, PyObject * const item) {
-	return route_keeps_identity(route_of(tables, item));
+	PY_OWNED(held, Py_NewRef(item));
+
+	return route_keeps_identity(route_of(tables, held));
 }
 
 static enum keeps_identity every_item_keeps_identity(
@@ -32,9 +34,10 @@ static enum keeps_identity every_entry_keeps_identity(
 	PyObject * entry = NULL;
 
 	while (PyDict_Next(mapping, &position, &key, &entry)) {
+		PY_OWNED(held_entry, Py_NewRef(entry));
 		enum keeps_identity const key_kept = item_keeps_identity(tables, key);
 		enum keeps_identity const kept = (
-			key_kept == KEEPS_IDENTITY_PROVEN ? item_keeps_identity(tables, entry) :
+			key_kept == KEEPS_IDENTITY_PROVEN ? item_keeps_identity(tables, held_entry) :
 			key_kept
 		);
 
@@ -247,13 +250,17 @@ static PyObject * plain_struct_copy(
 	}
 
 	for (Py_ssize_t i = 0; i < type->struct_field_count; i += 1) {
-		PyObject * const field = *struct_slot(type, copy, i);
+		PY_MOVABLE(field, Py_XNewRef(*struct_slot(type, copy, i)));
 
 		if (field == NULL) {
 			continue;
 		}
 
-		PyObject * const copied = identities_of(tables, field, route_of(tables, field));
+		enum deep_route const route = route_of(tables, field);
+		PyObject * const copied = (
+			route_keeps_identity(route) == KEEPS_IDENTITY_PROVEN ? py_move(&field) :
+			identities_of(tables, field, route)
+		);
 
 		if (copied == NULL) {
 			return NULL;
