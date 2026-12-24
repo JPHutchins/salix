@@ -1,4 +1,5 @@
 import gc
+import inspect
 import warnings
 import weakref
 from collections.abc import Callable
@@ -48,6 +49,24 @@ def print_whether_a_class_build_holds_the_bases(setter: str) -> None:
     print(built(1), prepared.key.old_base_was_held)
 
 
+def print_whether_a_signature_read_from_an_instance_holds_its_class() -> None:
+    first, second = [mutable_class()], mutable_class()
+    source = first[0](1)
+    old_class = weakref.ref(first[0])
+    held: list[bool] = []
+
+    class ChangesTheClass(inspect.Parameter):
+        def __init__(self, *given: Any, **named: Any) -> None:
+            source.__class__ = second
+            first.clear()
+            gc.collect()
+            held.append(old_class() is not None)
+            super().__init__(*given, **named)
+
+    inspect.Parameter = ChangesTheClass  # type: ignore[misc]
+    print(source.__signature__, held)
+
+
 def refuse(self: object, *given: object) -> None:
     raise AttributeError(given)
 
@@ -68,3 +87,7 @@ def base_with_a_key_like(name: str) -> Prepared:
         return old_base() is not None
 
     return Prepared(key, base, replace_the_bases)
+
+
+def mutable_class() -> Any:
+    return type(Struct)("Built", (Struct,), {"__annotations__": {"x": int}}, frozen=False)

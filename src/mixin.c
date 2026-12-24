@@ -18,7 +18,11 @@ static PyObject * Struct_set_attribute(
 	Py_ssize_t count
 );
 static PyObject * Struct_delete_attribute(PyObject * self, PyObject * name);
-PyObject * Struct_get_signature(PyObject * self, void * closure);
+static PyObject * Struct_get_signature(PyObject * self, void * closure);
+static bool refuses_to_be_read(StructType const * type);
+static PyObject * inherited_signature(StructType * type, PyObject * name);
+static PyObject * signature_bound_in(PyObject * entry, PyObject * name, StructType * type);
+static PyObject * signature_of_fields(StructType * type);
 static PyObject * Struct_get_field_names(PyObject * self, void * closure);
 static PyObject * Struct_get_defaults(PyObject * self, void * closure);
 static PyObject * Struct_get_fields_as_msgspec(PyObject * self, void * closure);
@@ -211,14 +215,26 @@ static PyObject * signature_from_tables(
 	return PyObject_CallOneArg(signature_type, parameters);
 }
 
-PyObject * Struct_get_signature(PyObject * const self, void * const closure) {
-	StructType * type;
+PyObject * StructMeta_get_signature(PyObject * const self, void * const closure) {
+	StructType * const type = (StructType *) self;
+	PY_OWNED(name, PyUnicode_FromString("__signature__"));
+	PY_MOVABLE(own, name != NULL ? signature_bound_in(self, name, type) : NULL);
 
-	if (is_struct(self)) {
-		type = struct_type_of(self);
-	} else if (is_struct_class(self)) {
-		type = (StructType *) self;
-	} else {
+	if (own != NULL || PyErr_Occurred()) {
+		return py_move(&own);
+	}
+
+	if (refuses_to_be_read(type)) {
+		return NULL;
+	}
+
+	PY_MOVABLE(inherited, type->struct_own_init ? NULL : inherited_signature(type, name));
+
+	return inherited != NULL || PyErr_Occurred() ? py_move(&inherited) : signature_of_fields(type);
+}
+
+static PyObject * Struct_get_signature(PyObject * const self, void * const closure) {
+	if (!is_struct(self)) {
 		PyErr_Format(
 			PyExc_AttributeError,
 			"__signature__ is defined on structs, and %.200s is not one",
@@ -228,40 +244,15 @@ PyObject * Struct_get_signature(PyObject * const self, void * const closure) {
 		return NULL;
 	}
 
-	PyTypeObject * const cls = (PyTypeObject *) type;
-	PY_OWNED(mro, Py_XNewRef(cls->tp_mro));
-	Py_ssize_t mixin = 0;
+	PY_OWNED(type, Py_NewRef((PyObject *) Py_TYPE(self)));
 
-	while (
-		mro != NULL &&
-		mixin < PyTuple_GET_SIZE(mro) &&
-		PyTuple_GET_ITEM(mro, mixin) != (PyObject *) &StructMixin_Type
-	) {
-		mixin += 1;
-	}
+	return (
+		refuses_to_be_read((StructType *) type) ? NULL :
+		signature_of_fields((StructType *) type)
+	);
+}
 
-	PY_OWNED(binding_name, PyUnicode_FromString("__signature__"));
-
-	if (binding_name == NULL) {
-		return NULL;
-	}
-
-	PY_OWNED(own_dict, struct_type_dict(cls));
-
-	if (own_dict == NULL) {
-		return NULL;
-	}
-
-	PY_MOVABLE(own_binding, dict_value_ref(own_dict, binding_name));
-
-	if (own_binding != NULL && own_binding != Py_None) {
-		return py_move(&own_binding);
-	}
-
-	if (PyErr_Occurred()) {
-		return NULL;
-	}
-
+static bool refuses_to_be_read(StructType const * const type) {
 	char const * const unusable = unusable_reason(type);
 
 	if (unusable != NULL) {
@@ -271,10 +262,52 @@ PyObject * Struct_get_signature(PyObject * const self, void * const closure) {
 			struct_type_name(type),
 			unusable
 		);
+	}
 
+	return unusable != NULL;
+}
+
+static PyObject * inherited_signature(StructType * const type, PyObject * const name) {
+	PY_OWNED(mro, Py_NewRef(type->heap_type.ht_type.tp_mro));
+
+	for (
+		Py_ssize_t i = 1;
+		i < PyTuple_GET_SIZE(mro) && PyTuple_GET_ITEM(mro, i) != (PyObject *) &StructMixin_Type;
+		i += 1
+	) {
+		PY_MOVABLE(signature, signature_bound_in(PyTuple_GET_ITEM(mro, i), name, type));
+
+		if (signature != NULL || PyErr_Occurred()) {
+			return py_move(&signature);
+		}
+	}
+
+	return NULL;
+}
+
+static PyObject * signature_bound_in(
+	PyObject * const entry,
+	PyObject * const name,
+	StructType * const type
+) {
+	PY_OWNED(dict, struct_type_dict((PyTypeObject *) entry));
+	PY_OWNED(bound, dict != NULL ? dict_value_ref(dict, name) : NULL);
+
+	if (bound == NULL) {
 		return NULL;
 	}
 
+	descrgetfunc const get = Py_TYPE(bound)->tp_descr_get;
+	PY_MOVABLE(answer, get != NULL ? get(bound, NULL, (PyObject *) type) : Py_NewRef(bound));
+
+	if (answer == NULL && PyErr_ExceptionMatches(PyExc_AttributeError)) {
+		PyErr_Clear();
+	}
+
+	return answer != Py_None ? py_move(&answer) : NULL;
+}
+
+static PyObject * signature_of_fields(StructType * const type) {
 	if (type->struct_own_init) {
 		PyErr_SetString(
 			PyExc_AttributeError,
@@ -282,90 +315,6 @@ PyObject * Struct_get_signature(PyObject * const self, void * const closure) {
 		);
 
 		return NULL;
-	}
-
-	for (Py_ssize_t i = 1; i < mixin; i += 1) {
-		PyObject * const entry = PyTuple_GET_ITEM(mro, i);
-		PyTypeObject * const entry_type = (PyTypeObject *) entry;
-
-		if (PyType_FastSubclass(entry_type, Py_TPFLAGS_BASE_EXC_SUBCLASS)) {
-			PY_OWNED(entry_dict, struct_type_dict(entry_type));
-
-			if (entry_dict == NULL) {
-				if (PyErr_Occurred()) {
-					return NULL;
-				}
-
-				continue;
-			}
-
-			PY_MOVABLE(entry_binding, dict_value_ref(entry_dict, binding_name));
-
-			if (entry_binding == NULL) {
-				if (PyErr_Occurred()) {
-					return NULL;
-				}
-
-				continue;
-			}
-
-			if (entry_binding == Py_None) {
-				continue;
-			}
-
-			if ((entry_type->tp_flags & Py_TPFLAGS_HEAPTYPE) != 0) {
-				return py_move(&entry_binding);
-			}
-
-			PyTypeObject * const parent_type = (PyTypeObject *) PyTuple_GET_ITEM(mro, i + 1);
-			PY_OWNED(parent_dict, struct_type_dict(parent_type));
-
-			if (parent_dict == NULL) {
-				if (PyErr_Occurred()) {
-					return NULL;
-				}
-
-				continue;
-			}
-
-			PY_OWNED(parent_binding, dict_value_ref(parent_dict, binding_name));
-
-			if (parent_binding == NULL && PyErr_Occurred()) {
-				return NULL;
-			}
-
-			if (entry_binding != parent_binding) {
-				return py_move(&entry_binding);
-			}
-
-			continue;
-		}
-
-		PY_OWNED(entry_dict, struct_type_dict(entry_type));
-
-		if (entry_dict == NULL) {
-			return NULL;
-		}
-
-		int const present = PyDict_Contains(entry_dict, binding_name);
-
-		if (present < 0) {
-			return NULL;
-		}
-
-		if (present == 0) {
-			continue;
-		}
-
-		PY_MOVABLE(bound, dict_value_ref(entry_dict, binding_name));
-
-		if (bound != NULL && bound != Py_None) {
-			return py_move(&bound);
-		}
-
-		if (PyErr_Occurred()) {
-			return NULL;
-		}
 	}
 
 	PyObject * cached = NULL;
