@@ -10,7 +10,7 @@ from types import MemberDescriptorType
 import pytest
 from platforms import extends_an_exception_from_an_extension_module
 
-from salix import Struct, set_field
+from salix import Struct, replace, set_field
 
 CONSTRUCTOR_ARGUMENTS: dict[type[BaseException], tuple[object, ...]] = {
     OSError: (2, "missing"),
@@ -453,3 +453,274 @@ def test_a_unicode_error_with_assigned_args_is_copied(copier: Callable[[BaseExce
 
     assert copied.args == ("replaced",)
     assert str(copied) == str(error)
+
+
+def with_notes_and_a_dict(error: BaseException) -> BaseException:
+    vars(error).update(__notes__=["note"], extra=1)
+
+    return error
+
+
+CHANGES: dict[Callable[[type[BaseException], bool], BaseException], dict[str, object]] = {
+    without_fields: {},
+    with_the_object_init: {"status": 9},
+}
+
+every_replaced_shape = pytest.mark.parametrize(
+    ("build", "frozen"),
+    [(without_fields, False), (with_the_object_init, False), (with_the_object_init, True)],
+)
+
+
+@every_replaced_shape
+@pytest.mark.parametrize("exception", STORING_EXCEPTIONS)
+def test_a_replace_keeps_every_member_the_exception_stores(
+    exception: type[BaseException],
+    build: Callable[[type[BaseException], bool], BaseException],
+    frozen: bool,
+) -> None:
+    error = with_notes_and_a_dict(build(exception, frozen))
+    stored = {
+        name: store_a_distinct_value(error, member, position)
+        for position, (name, member) in enumerate(stored_members(exception).items())
+    }
+    replaced = replace(error, **CHANGES[build])
+
+    assert replaced is not error
+    assert {name: getattr(replaced, name) for name in stored} == stored
+    assert vars(replaced) == vars(error)
+
+
+@every_replaced_shape
+@pytest.mark.parametrize("written", [0, 7])
+def test_a_replace_keeps_the_characters_written(
+    written: int, build: Callable[[type[BaseException], bool], BaseException], frozen: bool
+) -> None:
+    error = build(BlockingIOError, frozen)
+    OSError.characters_written.__set__(error, written)
+
+    assert replace(error, **CHANGES[build]).characters_written == written
+
+
+@every_replaced_shape
+def test_a_replace_leaves_unset_values_unset(
+    build: Callable[[type[BaseException], bool], BaseException], frozen: bool
+) -> None:
+    error = build(OSError, frozen)
+    OSError.errno.__delete__(error)
+    replaced = replace(error, **CHANGES[build])
+
+    assert replaced.errno is None
+    assert hasattr(replaced, "characters_written") is hasattr(error, "characters_written")
+
+
+@every_replaced_shape
+def test_a_replace_leaves_the_state_of_the_raise_behind(
+    build: Callable[[type[BaseException], bool], BaseException], frozen: bool
+) -> None:
+    error = build(OSError, frozen)
+
+    with pytest.raises(OSError):
+        try:
+            raise KeyError
+        except KeyError as cause:
+            raise error from cause
+
+    replaced = replace(error, **CHANGES[build])
+
+    assert error.__traceback__ is not None
+    assert error.__context__ is error.__cause__ is not None
+    assert (replaced.__traceback__, replaced.__context__, replaced.__cause__) == (None, None, None)
+    assert replaced.__suppress_context__ is False
+
+
+@every_shape
+def test_a_frozen_exception_replaced_without_a_change_is_the_same_object(
+    build: Callable[[type[BaseException], bool], BaseException],
+) -> None:
+    error = build(OSError, True)
+
+    assert replace(error) is error
+
+
+def test_the_args_of_a_replaced_exception_follow_its_fields() -> None:
+    assert replace(with_the_object_init(OSError, False), status=9).args == (9,)
+
+
+def test_a_post_init_reads_the_stored_values_and_its_own_win() -> None:
+    read: list[object] = []
+
+    class Hooked(OSError, Struct, frozen=False):
+        status: int
+        __init__ = object.__init__
+
+        def __post_init__(self) -> None:
+            read.append((self.status, self.errno, self.filename))
+            self.filename = "assigned"
+
+    error = Hooked(404)
+    error.errno = 2
+    error.filename = "original"
+    read.clear()
+    replaced = replace(error, status=9)
+
+    assert read == [(9, 2, "original")]
+    assert (replaced.errno, replaced.filename) == (2, "assigned")
+
+
+def test_a_replace_runs_the_new_of_a_plain_base() -> None:
+    calls: list[tuple[object, ...]] = []
+
+    class Creates:
+        def __new__(cls, *args: object) -> object:
+            calls.append(args)
+
+            return super().__new__(cls, *args)
+
+    class Created(Creates, OSError, Struct, frozen=False):
+        pass
+
+    error = Created(2, "missing")
+    replaced = replace(error)
+
+    assert calls == [(2, "missing"), (2, "missing")]
+    assert (replaced.errno, replaced.args) == (2, (2, "missing"))
+
+
+def test_a_replace_that_calls_no_own_new_keeps_the_stored_values() -> None:
+    error = with_an_own_new(OSError, False)
+    error.args = ()
+    replaced = replace(error, status=9)
+
+    assert (replaced.status, replaced.errno, replaced.strerror, replaced.args) == (9, 2, "missing", ())
+
+
+def test_a_unicode_error_with_assigned_args_is_replaced() -> None:
+    error = without_fields(UnicodeDecodeError, False)
+    error.args = ("replaced",)
+    replaced = replace(error)
+
+    assert (replaced.args, replaced.reason) == (("replaced",), "why")
+
+
+@extends_an_exception_from_an_extension_module
+def test_a_replace_of_an_exception_from_an_extension_keeps_the_stored_values() -> None:
+    class Failed(ssl.SSLError, Struct, frozen=False):
+        pass
+
+    error = Failed(1, "gone", "file")
+    error.filename2 = "other"
+    replaced = replace(error)
+
+    assert (replaced.args, replaced.errno, replaced.filename, replaced.filename2) == (
+        (1, "gone"),
+        1,
+        "file",
+        "other",
+    )
+
+
+def test_a_replace_releases_the_values_it_stored() -> None:
+    value = object()
+    error = Missing("message", name=value)
+    before = sys.getrefcount(value)
+
+    for _ in range(100):
+        replace(error)
+
+    assert sys.getrefcount(value) == before
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
+def test_a_replace_runs_the_own_init_of_a_group() -> None:
+    calls: list[tuple[object, ...]] = []
+
+    class Initialized(builtins.ExceptionGroup, Struct, frozen=False):
+        def __init__(self, *args: object) -> None:
+            calls.append(args)
+
+    members = [ValueError()]
+    replace(Initialized("message", members))
+
+    assert calls == [("message", members), ("message", members)]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
+def test_a_replace_of_the_members_of_a_group_leaves_their_repr_alone() -> None:
+    calls: list[BaseException] = []
+
+    class Recorded(Exception):
+        def __repr__(self) -> str:
+            calls.append(self)
+
+            return "Recorded()"
+
+    class Fielded(builtins.ExceptionGroup, Struct, frozen=False):
+        message: str
+        exceptions: list[Exception]
+
+    error = Fielded("message", [ValueError()])
+    error.args = ("assigned",)
+    members = [Recorded()]
+
+    assert replace(error, exceptions=members).args == ("message", members)
+    assert calls == []
+
+
+def test_a_replace_runs_an_init_assigned_to_the_class() -> None:
+    calls: list[tuple[object, ...]] = []
+
+    class Failed(OSError, Struct, frozen=False):
+        pass
+
+    def init(self: OSError, *args: object) -> None:
+        calls.append(args)
+        OSError.__init__(self, *args)
+
+    Failed.__init__ = init
+    replace(Failed(2, "missing"))
+
+    assert calls == [(2, "missing"), (2, "missing")]
+
+
+def test_a_replace_of_a_field_leaves_no_errno_of_an_own_new_that_it_skips() -> None:
+    class Numbered(OSError, Struct):
+        code: int
+        reason: str
+        __init__ = object.__init__
+
+        def __new__(cls, code: int, reason: str) -> object:
+            return super().__new__(cls, code, reason)
+
+    error = Numbered(2, "gone")
+    replaced = replace(error, code=13)
+
+    assert error.errno == 2
+    assert (replaced.code, replaced.args, replaced.errno, replaced.strerror) == (13, (13, "gone"), None, None)
+
+
+def test_a_replace_without_fields_keeps_what_an_own_new_stored() -> None:
+    class Created(OSError, Struct, frozen=False):
+        __init__ = object.__init__
+
+        def __new__(cls) -> object:
+            return super().__new__(cls, 2, "gone")
+
+    error = Created()
+    error.filename = "assigned"
+    replaced = replace(error)
+
+    assert replaced is not error
+    assert (replaced.errno, replaced.filename) == (2, "assigned")
+
+
+def test_a_replace_keeps_the_stored_values_after_an_assigned_init_is_deleted() -> None:
+    class Failed(OSError, Struct, frozen=False):
+        pass
+
+    Failed.__init__ = lambda self, *args: None
+    del Failed.__init__
+    error = Failed(2, "missing")
+    error.filename = "assigned"
+
+    assert replace(error).filename == "assigned"

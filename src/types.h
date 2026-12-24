@@ -139,6 +139,16 @@ static inline bool is_exception_struct(PyTypeObject * const cls) {
 	);
 }
 
+static inline bool runs_an_author_new(PyTypeObject const * const cls) {
+	PyTypeObject const * built_in = cls;
+
+	while ((built_in->tp_flags & Py_TPFLAGS_HEAPTYPE) != 0) {
+		built_in = built_in->tp_base;
+	}
+
+	return cls->tp_new != built_in->tp_new;
+}
+
 static inline bool is_struct_class(PyObject * const object) {
 	return PyObject_TypeCheck(object, &StructMeta_Type);
 }
