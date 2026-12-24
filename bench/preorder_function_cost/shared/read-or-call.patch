@@ -1,0 +1,24 @@
+--- a/src/getter.h
++++ b/src/getter.h
+@@ -19,15 +19,21 @@
+ PyObject * getter_refuses(GetterObject const * getter, PyObject * item);
+ 
+ static inline PyObject * getter_read(GetterObject const * getter, PyObject * item);
++static inline PyObject * call_function(PyFunctionObject * function, PyObject * item);
+ static inline PyObject * member_ref(PyMemberDef * member, PyObject * item);
+ 
+ static inline PyObject * read_or_call(PyObject * const function, PyObject * const item) {
+ 	return (
+ 		Py_IS_TYPE(function, &Getter_Type) ? getter_read((GetterObject const *) function, item) :
++		PyFunction_Check(function) ? call_function((PyFunctionObject *) function, item) :
+ 		PyObject_CallOneArg(function, item)
+ 	);
+ }
+ 
++static inline PyObject * call_function(PyFunctionObject * const function, PyObject * const item) {
++	return function->vectorcall((PyObject *) function, &item, 1, NULL);
++}
++
+ static inline PyObject * getter_read(GetterObject const * const getter, PyObject * const item) {
+ 	return (
+ 		PyObject_TypeCheck(item, getter->owner) ? member_ref(getter->field->d_member, item) :
