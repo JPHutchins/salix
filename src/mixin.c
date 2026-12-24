@@ -229,7 +229,7 @@ PyObject * Struct_get_signature(PyObject * const self, void * const closure) {
 	}
 
 	PyTypeObject * const cls = (PyTypeObject *) type;
-	PyObject * const mro = cls->tp_mro;
+	PY_OWNED(mro, Py_XNewRef(cls->tp_mro));
 	Py_ssize_t mixin = 0;
 
 	while (
@@ -492,7 +492,7 @@ static enum setter_source classify_setter(
 
 struct setter_sources setter_sources_of(PyTypeObject const * const type) {
 	struct setter_sources const failed = {SETTER_SOURCE_ERROR, SETTER_SOURCE_ERROR};
-	PyObject * const mro = type->tp_mro;
+	PY_OWNED(mro, Py_XNewRef(type->tp_mro));
 
 	if (mro == NULL) {
 		enum setter_source const slot = (
