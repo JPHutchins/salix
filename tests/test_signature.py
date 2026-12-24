@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 from types import DynamicClassAttribute
-from typing import Generic, NamedTuple, TypeVar
+from typing import Any, Generic, NamedTuple, TypeVar
 
 import pytest
 
@@ -601,3 +601,40 @@ def test_a_struct_with_a_signature_beside_its_init_hands_it_down() -> None:
     base = type(Struct)("Base", (Struct,), SIGNED | INITIALISED)
 
     assert inspect.signature(type(Struct)("Built", (base,), {})) == renamed_signature()
+
+
+def class_with_a_field_named_after_a_keyword(base: type) -> type:
+    return type(Struct)("Built", (base, Struct), {"__annotations__": {"x": int, "class": int}})
+
+
+@pytest.mark.parametrize("base", (type("Base", (), {}), Exception))
+def test_a_field_named_after_a_keyword_leaves_a_signature_that_takes_any_arguments(base: type) -> None:
+    built = class_with_a_field_named_after_a_keyword(base)
+    expected = "(*args, **kwargs)" if sys.version_info >= (3, 11) else "(x: int, class: int)"
+
+    assert str(inspect.signature(built)) == expected
+    assert str(built(1, 2).__signature__) == expected
+    assert built.__signature__ is built.__signature__
+
+    for arguments in (
+        inspect.signature(built).bind(1, 2),
+        inspect.signature(built).bind(1, **{"class": 2}),
+    ):
+        assert repr(built(*arguments.args, **arguments.kwargs)) == repr(built(1, 2))
+
+
+@pytest.mark.parametrize("raised", (MemoryError, TypeError, KeyboardInterrupt))
+def test_only_a_refused_name_leaves_a_signature_that_takes_any_arguments(
+    monkeypatch: pytest.MonkeyPatch, raised: type[BaseException]
+) -> None:
+    class Refuses(inspect.Parameter):
+        def __init__(self, name: str, *given: Any, **named: Any) -> None:
+            if name in {"x", "class"}:
+                raise raised("not about the name")
+
+            super().__init__(name, *given, **named)
+
+    monkeypatch.setattr(inspect, "Parameter", Refuses)
+
+    with pytest.raises(raised, match="not about the name"):
+        _ = class_with_a_field_named_after_a_keyword(Exception).__signature__

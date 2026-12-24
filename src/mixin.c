@@ -24,6 +24,12 @@ static PyObject * inherited_signature(StructType * type, PyObject * name);
 static int defines_init(PyObject * entry);
 static PyObject * signature_bound_in(PyObject * entry, PyObject * name, StructType * type);
 static PyObject * signature_of_fields(StructType * type);
+static PyObject * signature_of_any_arguments(PyObject * parameter_type, PyObject * signature_type);
+static PyObject * variadic_parameter(
+	PyObject * parameter_type,
+	char const * name,
+	char const * kind_name
+);
 static PyObject * Struct_get_field_names(PyObject * self, void * closure);
 static PyObject * Struct_get_defaults(PyObject * self, void * closure);
 static PyObject * Struct_get_fields_as_msgspec(PyObject * self, void * closure);
@@ -200,6 +206,10 @@ static PyObject * signature_from_tables(
 
 		PY_MOVABLE(parameter, PyObject_Call(parameter_type, arguments, keywords));
 
+		if (parameter == NULL && PyErr_ExceptionMatches(PyExc_ValueError)) {
+			return signature_of_any_arguments(parameter_type, signature_type);
+		}
+
 		if (parameter == NULL) {
 			return NULL;
 		}
@@ -374,6 +384,36 @@ static PyObject * signature_of_fields(StructType * const type) {
 	STRUCT_END_CRITICAL_SECTION();
 
 	return signature;
+}
+
+static PyObject * signature_of_any_arguments(
+	PyObject * const parameter_type,
+	PyObject * const signature_type
+) {
+	PyErr_Clear();
+
+	PY_OWNED(positional, variadic_parameter(parameter_type, "args", "VAR_POSITIONAL"));
+
+	if (positional == NULL) {
+		return NULL;
+	}
+
+	PY_OWNED(keyword, variadic_parameter(parameter_type, "kwargs", "VAR_KEYWORD"));
+
+	return (
+		keyword != NULL ? PyObject_CallFunction(signature_type, "((OO))", positional, keyword) :
+		NULL
+	);
+}
+
+static PyObject * variadic_parameter(
+	PyObject * const parameter_type,
+	char const * const name,
+	char const * const kind_name
+) {
+	PY_OWNED(kind, PyObject_GetAttrString(parameter_type, kind_name));
+
+	return kind != NULL ? PyObject_CallFunction(parameter_type, "sO", name, kind) : NULL;
 }
 
 int Struct_set_signature(PyObject * const self, PyObject * const value, void * const closure) {
