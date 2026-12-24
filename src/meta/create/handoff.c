@@ -133,7 +133,7 @@ PyObject * metaclass_chain(PyTypeObject * const winner) {
 		return NULL;
 	}
 
-	PyObject * const mro = winner->tp_mro;
+	PY_OWNED(mro, Py_NewRef(winner->tp_mro));
 
 	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); ++i) {
 		PyTypeObject * const link = (PyTypeObject *) PyTuple_GET_ITEM(mro, i);

@@ -414,7 +414,7 @@ static struct definition any_base_defines(
 }
 
 static struct definition base_defines(PyObject * const base, PyObject * const name) {
-	PyObject * const mro = ((PyTypeObject *) base)->tp_mro;
+	PY_OWNED(mro, Py_XNewRef(((PyTypeObject *) base)->tp_mro));
 
 	if (mro == NULL) {
 		return (struct definition){.tag = DEFINITION_READ, .found = false};

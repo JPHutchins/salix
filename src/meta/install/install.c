@@ -170,8 +170,7 @@ struct new_definer {
 	PyTypeObject * owner;
 };
 
-static struct new_definer nearest_new(PyTypeObject * const cls) {
-	PyObject * const mro = cls->tp_mro;
+static struct new_definer nearest_new(PyTypeObject * const cls, PyObject * const mro) {
 	PyTypeObject * nearest = NULL;
 	bool nearest_is_none = false;
 
@@ -283,16 +282,20 @@ static struct field_lookup field_named(
 }
 
 enum result install_constructor(StructType * const struct_class, PyObject * const namespace) {
-	bool const own_init = defines_own_init(struct_class, namespace);
+	PY_OWNED(mro, Py_NewRef(struct_class->heap_type.ht_type.tp_mro));
+	bool const own_init = defines_own_init(struct_class, mro, namespace);
 	struct_class->struct_own_init = own_init;
 
-	struct new_definer const definer = nearest_new(&struct_class->heap_type.ht_type);
+	struct new_definer const definer = nearest_new(&struct_class->heap_type.ht_type, mro);
 
 	if (refuse_a_skipped_new(struct_class, definer, own_init) != RESULT_OK) {
 		return RESULT_ERROR;
 	}
 
-	struct constructing const constructing = constructing_type(&struct_class->heap_type.ht_type);
+	struct constructing const constructing = constructing_type(
+		&struct_class->heap_type.ht_type,
+		mro
+	);
 
 	struct_class->struct_family_owned = constructing.exception_family;
 

@@ -30,7 +30,7 @@ enum result resolve_dunder(
 }
 
 enum result mro_dunders_of(
-	PyTypeObject * const type,
+	PyObject * const mro,
 	PyObject * * const resolved_eq,
 	PyObject * * const resolved_ne,
 	PyObject * * const resolved_repr,
@@ -80,8 +80,6 @@ enum result mro_dunders_of(
 	) {
 		return RESULT_ERROR;
 	}
-
-	PyObject * const mro = type->tp_mro;
 
 	PyTypeObject * const own = (PyTypeObject *) PyTuple_GET_ITEM(mro, 0);
 	PY_OWNED(own_dict, struct_type_dict(own));
@@ -152,13 +150,11 @@ bool honoured_owner(PyTypeObject * const owner, PyTypeObject * const first_struc
 }
 
 int honours_a_body_comparison(
-	PyTypeObject * const type,
+	PyObject * const mro,
 	PyTypeObject * const first_struct,
 	PyObject * const original_namespace,
 	struct salix_state const * const state
 ) {
-	PyObject * const mro = type->tp_mro;
-
 	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); ++i) {
 		PyTypeObject * const entry = (PyTypeObject *) PyTuple_GET_ITEM(mro, i);
 
@@ -270,7 +266,7 @@ static void test_the_mro_walk_resolves_the_salix_bindings(void) {
 	TEST_ASSERT_EQUAL_INT(
 		RESULT_OK,
 		mro_dunders_of(
-			(PyTypeObject *) type,
+			type->heap_type.ht_type.tp_mro,
 			&resolved_eq,
 			&resolved_ne,
 			&resolved_repr,

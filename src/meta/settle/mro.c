@@ -157,6 +157,7 @@ enum result settle_mro_bindings(
 	PyTypeObject * const first_struct = (PyTypeObject *) find_behaviour_base(bases);
 	struct salix_state * const state = struct_class->struct_state;
 
+	PY_OWNED(mro, Py_NewRef(type->tp_mro));
 	PY_MOVABLE(resolved_eq, NULL);
 	PY_MOVABLE(resolved_ne, NULL);
 	PY_MOVABLE(resolved_repr, NULL);
@@ -174,7 +175,7 @@ enum result settle_mro_bindings(
 
 	if (
 		mro_dunders_of(
-			type,
+			mro,
 			&resolved_eq,
 			&resolved_ne,
 			&resolved_repr,
@@ -195,7 +196,7 @@ enum result settle_mro_bindings(
 	}
 
 	int const body_answers = honours_a_body_comparison(
-		type,
+		mro,
 		first_struct,
 		original_namespace,
 		state
