@@ -165,10 +165,16 @@ struct constructing constructing_type(PyTypeObject * const cls) {
 			};
 		}
 
+		PyTypeObject * const native = native_init_type(entry);
+
 		return (struct constructing){
-			.type = (
-				PyType_FastSubclass(entry, Py_TPFLAGS_BASE_EXC_SUBCLASS) ? NULL :
-				native_init_type(entry)
+			.type = PyType_FastSubclass(entry, Py_TPFLAGS_BASE_EXC_SUBCLASS) ? NULL : native,
+			.exception_family = (
+				native != NULL &&
+				PyType_FastSubclass(native, Py_TPFLAGS_BASE_EXC_SUBCLASS) &&
+				PyType_IsSubtype(cls, native) &&
+				!group_family_in_mro(cls) &&
+				!runs_an_author_new(cls)
 			),
 		};
 	}
@@ -306,7 +312,7 @@ static void test_a_built_in_type_with_its_own_init_owns_the_construction(void) {
 	Py_DECREF(owners);
 }
 
-static void test_the_init_of_an_exception_assigned_to_another_class_owns_no_family(void) {
+static void test_the_init_of_an_exception_owns_the_family_of_its_subclasses_only(void) {
 	PyObject * const owners = testing_evaluate(owners_source);
 
 	TEST_ASSERT_EQUAL_PTR(
@@ -317,9 +323,8 @@ static void test_the_init_of_an_exception_assigned_to_another_class_owns_no_fami
 	TEST_ASSERT_NOT_NULL(
 		constructing_type((PyTypeObject *) testing_entry(owners, "raised_broadly")).type
 	);
-	TEST_ASSERT_FALSE(
-		((StructType *) testing_entry(owners, "raised_broadly"))->struct_family_owned
-	);
+	TEST_ASSERT_TRUE(((StructType *) testing_entry(owners, "raised_broadly"))->struct_family_owned);
+	TEST_ASSERT_FALSE(((StructType *) testing_entry(owners, "misfitted"))->struct_family_owned);
 
 	Py_DECREF(owners);
 }
@@ -346,7 +351,7 @@ void init_owner_tests(void) {
 	RUN_TEST(test_the_class_body_answers_while_the_type_is_built);
 	RUN_TEST(test_an_exception_family_with_its_own_init_owns_the_construction);
 	RUN_TEST(test_a_built_in_type_with_its_own_init_owns_the_construction);
-	RUN_TEST(test_the_init_of_an_exception_assigned_to_another_class_owns_no_family);
+	RUN_TEST(test_the_init_of_an_exception_owns_the_family_of_its_subclasses_only);
 #	if PY_VERSION_HEX >= 0x030B0000
 	RUN_TEST(test_a_group_family_is_found_in_the_mro);
 #	endif
