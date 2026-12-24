@@ -108,6 +108,28 @@ static void test_a_scope_releases_the_references_around_a_null(void) {
 	Py_DECREF(value);
 }
 
+static void test_a_place_keeps_the_first_value_published_until_it_is_unpublished(void) {
+	PyObject * const first = PyList_New(0);
+	PyObject * const second = PyList_New(0);
+	Py_ssize_t const before = Py_REFCNT(first);
+	_Atomic (PyObject *) place = NULL;
+
+	TEST_ASSERT_NULL(published(&place));
+	TEST_ASSERT_TRUE(publish_if_first(&place, first));
+	TEST_ASSERT_FALSE(publish_if_first(&place, second));
+	TEST_ASSERT_EQUAL_PTR(first, published(&place));
+	TEST_ASSERT_EQUAL_INT(before + 1, Py_REFCNT(first));
+	TEST_ASSERT_EQUAL_INT(before, Py_REFCNT(second));
+
+	unpublish(&place);
+
+	TEST_ASSERT_NULL(published(&place));
+	TEST_ASSERT_EQUAL_INT(before, Py_REFCNT(first));
+
+	Py_DECREF(second);
+	Py_DECREF(first);
+}
+
 void owned_tests(void) {
 	Unity.TestFile = __FILE__;
 
@@ -117,6 +139,7 @@ void owned_tests(void) {
 	RUN_TEST(test_a_scope_releases_the_references_it_keeps_on_the_stack);
 	RUN_TEST(test_a_scope_releases_the_references_it_keeps_on_the_heap);
 	RUN_TEST(test_a_scope_releases_the_references_around_a_null);
+	RUN_TEST(test_a_place_keeps_the_first_value_published_until_it_is_unpublished);
 }
 
 PyObject * testing_evaluate(char const * const source) {

@@ -14,14 +14,8 @@ PyObject * copy_module_of(PyObject * const self) {
 		return PyImport_ImportModule("copy");
 	}
 
-	PyObject * cached = NULL;
-
-	STRUCT_BEGIN_CRITICAL_SECTION(state->pickle_cache[PICKLE_REDUCE_EX_NAME]);
-	cached = Py_XNewRef(state->copy_module);
-	STRUCT_END_CRITICAL_SECTION();
-
-	if (cached != NULL) {
-		return cached;
+	if (published(&state->copy_module) != NULL) {
+		return Py_NewRef(published(&state->copy_module));
 	}
 
 	PY_OWNED(imported, PyImport_ImportModule("copy"));
@@ -30,18 +24,9 @@ PyObject * copy_module_of(PyObject * const self) {
 		return NULL;
 	}
 
-	PyObject * stored = NULL;
+	publish_if_first(&state->copy_module, imported);
 
-	STRUCT_BEGIN_CRITICAL_SECTION(state->pickle_cache[PICKLE_REDUCE_EX_NAME]);
-
-	if (state->copy_module == NULL) {
-		state->copy_module = Py_NewRef(imported);
-	}
-
-	stored = Py_NewRef(state->copy_module);
-	STRUCT_END_CRITICAL_SECTION();
-
-	return stored;
+	return Py_NewRef(published(&state->copy_module));
 }
 
 enum result copy_cache_fill(struct salix_state * const state) {

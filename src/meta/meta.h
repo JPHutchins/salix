@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Python.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 
 #include "../options.h"
@@ -119,14 +120,14 @@ struct salix_state {
 	PyObject * object_bindings[SETTLE_BINDING_COUNT];
 	PyObject * pickle_cache[PICKLE_CACHED_COUNT];
 	PyObject * copy_cache[COPY_CACHED_COUNT];
-	PyObject * copy_module;
+	_Atomic (PyObject *) copy_module;
 	PyObject * mixin_replace;
 	PyObject * handoff_attempt;
 	PyObject * handoff_declined;
 	PyObject * handoff_new;
 	PyObject * frozen_instance_error;
 	PyObject * copyreg_module;
-	PyObject * deepcopy_tables;
+	_Atomic (PyObject *) deepcopy_tables;
 	PyObject * missing;
 	PyObject * empty_metadata;
 };

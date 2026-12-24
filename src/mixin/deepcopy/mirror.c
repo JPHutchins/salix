@@ -56,14 +56,8 @@ static PyObject * deepcopy_tables_build(PyObject * const copy_module, PyObject *
 }
 
 PyObject * deepcopy_tables(struct salix_state state[static 1], PyObject * const deepcopy) {
-	PyObject * cached = NULL;
-
-	STRUCT_BEGIN_CRITICAL_SECTION(state->pickle_cache[PICKLE_REDUCE_EX_NAME]);
-	cached = Py_XNewRef(state->deepcopy_tables);
-	STRUCT_END_CRITICAL_SECTION();
-
-	if (cached != NULL) {
-		return cached;
+	if (published(&state->deepcopy_tables) != NULL) {
+		return Py_NewRef(published(&state->deepcopy_tables));
 	}
 
 	PY_OWNED(copy_module, PyImport_ImportModule("copy"));
@@ -73,18 +67,9 @@ PyObject * deepcopy_tables(struct salix_state state[static 1], PyObject * const 
 		return NULL;
 	}
 
-	PyObject * stored = NULL;
+	publish_if_first(&state->deepcopy_tables, built);
 
-	STRUCT_BEGIN_CRITICAL_SECTION(state->pickle_cache[PICKLE_REDUCE_EX_NAME]);
-
-	if (state->deepcopy_tables == NULL) {
-		state->deepcopy_tables = Py_NewRef(built);
-	}
-
-	stored = Py_NewRef(state->deepcopy_tables);
-	STRUCT_END_CRITICAL_SECTION();
-
-	return stored;
+	return Py_NewRef(published(&state->deepcopy_tables));
 }
 
 PyObject * remembered(PyObject * const memo, PyObject * const value) {

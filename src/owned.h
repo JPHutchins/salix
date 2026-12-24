@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Python.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 
 #define PY_OWNED(name, initializer) \
@@ -33,6 +34,24 @@ static inline PyObject * py_move(PyObject * * const reference) {
 	*reference = NULL;
 
 	return moved;
+}
+
+static inline PyObject * published(_Atomic (PyObject *) const * const place) {
+	return atomic_load_explicit(place, memory_order_acquire);
+}
+
+static inline bool publish_if_first(_Atomic (PyObject *) * const place, PyObject * const value) {
+	bool const first = atomic_compare_exchange_strong(place, &(PyObject *){NULL}, value);
+
+	if (first) {
+		Py_INCREF(value);
+	}
+
+	return first;
+}
+
+static inline void unpublish(_Atomic (PyObject *) * const place) {
+	Py_XDECREF(atomic_exchange_explicit(place, NULL, memory_order_acq_rel));
 }
 
 static inline PyObject * held_if_allocating_collects(PyObject * const object) {
