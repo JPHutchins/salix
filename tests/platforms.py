@@ -56,7 +56,9 @@ if sys.platform == "linux":
 TESTS_DIRECTORY = str(Path(__file__).resolve().parent)
 
 
-def printed_by_a_fresh_interpreter(probe: str, *, imports_test_helpers: bool = False) -> str:
+def printed_by_a_fresh_interpreter(
+    probe: str, *, imports_test_helpers: bool = False, debugs_memory: bool = False
+) -> str:
     import salix
 
     package_parent = os.path.dirname(os.path.dirname(salix.__file__))
@@ -66,6 +68,7 @@ def printed_by_a_fresh_interpreter(probe: str, *, imports_test_helpers: bool = F
                 sys.executable,
                 "-I",
                 "-S",
+                *(["-X", "dev"] if debugs_memory else []),
                 "-c",
                 f"__import__('sys').path.insert(0, {package_parent!r})\n"
                 + (f"__import__('sys').path.append({TESTS_DIRECTORY!r})\n" if imports_test_helpers else "")

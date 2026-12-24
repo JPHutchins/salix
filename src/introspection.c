@@ -362,6 +362,7 @@ PyObject * Struct_fields(PyObject * const module, PyObject * const class_or_inst
 	}
 
 	StructType * const type = (StructType *) struct_class;
+	PY_OWNED(held_class, held_if_allocating_collects(struct_class));
 
 	char const * const unusable = unusable_reason(type);
 
@@ -403,6 +404,7 @@ PyObject * Struct_to_dict(PyObject * const module, PyObject * const instance) {
 	}
 
 	StructType * const type = struct_type_of(instance);
+	PY_OWNED(held_class, held_if_allocating_collects((PyObject *) type));
 
 	return (
 		refused_until_created(type, "read the fields of") ? NULL :

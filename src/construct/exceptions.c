@@ -55,7 +55,7 @@ enum result group_members_from_fields(
 	PY_MOVABLE(msg, NULL);
 
 	if (type->struct_message_index >= 0) {
-		PyObject * const bound = *struct_slot(type, self, type->struct_message_index);
+		PY_OWNED(bound, Py_XNewRef(*struct_slot(type, self, type->struct_message_index)));
 
 		msg = bound != NULL ? PyObject_Str(bound) : PyUnicode_FromString("");
 	} else if (msg_fallback != NULL) {
@@ -74,7 +74,7 @@ enum result group_members_from_fields(
 		PyObject * const bound = *struct_slot(type, self, type->struct_exceptions_index);
 
 		if (bound != NULL) {
-			excs = PyTuple_Check(bound) ? Py_NewRef(bound) : PySequence_Tuple(bound);
+			excs = PyTuple_Check(bound) ? Py_NewRef(bound) : unshared_tuple(bound);
 
 			if (excs == NULL) {
 				return RESULT_ERROR;
@@ -272,6 +272,7 @@ enum result store_group_args(
 			NULL
 		);
 		PyObject * const members = given != NULL ? given : group->excs;
+		PY_OWNED(held_members, held_if_allocating_collects(members));
 
 		if (has_exceptions && type->struct_field_count >= 2) {
 			packed = PyTuple_Pack(2, group->msg, members);
@@ -310,6 +311,8 @@ static enum result store_args_from_member_fields(
 		) :
 		NULL
 	);
+	PY_OWNED(held_message, held_if_allocating_collects(message));
+	PY_OWNED(held_exceptions, held_if_allocating_collects(exceptions));
 	PY_MOVABLE(packed, NULL);
 
 	if (message != NULL && exceptions != NULL) {
@@ -339,7 +342,10 @@ enum result set_exception_args_from_fields(
 		return RESULT_OK;
 	}
 
-	Py_ssize_t const bound_count = bound_field_prefix(type, self, field_count);
+	Py_ssize_t const bound_count = (
+		allocating_collects ? field_count :
+		bound_field_prefix(type, self, field_count)
+	);
 	PY_MOVABLE(args, PyTuple_New(bound_count));
 
 	if (args == NULL) {
@@ -347,7 +353,15 @@ enum result set_exception_args_from_fields(
 	}
 
 	for (Py_ssize_t i = 0; i < bound_count; ++i) {
-		PyTuple_SET_ITEM(args, i, Py_NewRef(*struct_slot(type, self, i)));
+		PyObject * const value = *struct_slot(type, self, i);
+
+		if (allocating_collects && value == NULL) {
+			PY_MOVABLE(bound, PyTuple_GetSlice(args, 0, i));
+
+			return bound == NULL ? RESULT_ERROR : store_exception_args(self, py_move(&bound));
+		}
+
+		PyTuple_SET_ITEM(args, i, Py_NewRef(value));
 	}
 
 	return store_exception_args(self, py_move(&args));
