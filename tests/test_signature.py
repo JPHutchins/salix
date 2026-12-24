@@ -4,7 +4,8 @@ import inspect
 import os
 import sys
 from pathlib import Path
-from typing import Generic, TypeVar
+from types import DynamicClassAttribute
+from typing import Any, Generic, NamedTuple, TypeVar
 
 import pytest
 
@@ -187,7 +188,7 @@ def test_a_real_binding_on_a_plain_co_base_agrees_on_both_paths():
     assert Sub(1).__signature__ == Sub.__signature__
 
 
-def test_the_own_init_gate_raises_before_the_walk():
+def test_an_own_init_refuses_the_signature_of_the_fields():
     """The own-init gate raises AttributeError on direct access, and
     inspect falls back to the __init__ signature."""
 
@@ -255,8 +256,6 @@ def test_a_subclass_of_an_own_init_struct_inherits_the_init_signature():
 
 
 def test_a_struct_meta_subclass_dispatch_resolves_the_class():
-    """A StructMeta subclass passes both dispatch branches unchanged."""
-
     Meta = type(Struct)
 
     class MyMeta(Meta):
@@ -383,3 +382,259 @@ def test_reading_a_signature_releases_none_as_often_as_it_takes_it(
 
     assert after == before
     assert all(entry is signature for entry in read)
+
+
+class NamesWhatItWasAskedFor:
+    def __get__(self, instance: object, owner: type) -> inspect.Signature:
+        return inspect.Signature(
+            [
+                inspect.Parameter(
+                    f"{owner.__name__}_through_{'the_class' if instance is None else 'an_instance'}",
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
+            ]
+        )
+
+
+class AnswersNone:
+    def __get__(self, instance: object, owner: type) -> None:
+        return None
+
+
+class Pair(NamedTuple):
+    struct: type
+    plain: type
+
+
+def struct_and_plain_class(bases: tuple[type, ...], **body: object) -> Pair:
+    return Pair(
+        type(Struct)("Built", (*bases, Struct), {"__annotations__": {"x": int}, "x": 0, **body}),
+        type("Built", bases, body),
+    )
+
+
+@pytest.mark.parametrize(
+    "bound",
+    (
+        NamesWhatItWasAskedFor(),
+        property(lambda self: renamed_signature()),
+        staticmethod(renamed_signature),
+    ),
+    ids=("descriptor", "property", "staticmethod"),
+)
+@pytest.mark.parametrize("place", ("body", "plain base", "exception", "exception Struct"))
+def test_a_signature_is_asked_as_a_plain_class_asks_it(place: str, bound: object) -> None:
+    struct, plain = {
+        "body": lambda: struct_and_plain_class((), __signature__=bound),
+        "plain base": lambda: struct_and_plain_class((type("Base", (), {"__signature__": bound}),)),
+        "exception": lambda: struct_and_plain_class((type("Base", (Exception,), {"__signature__": bound}),)),
+        "exception Struct": lambda: Pair(
+            type(Struct)("Built", (type(Struct)("Base", (Exception, Struct), {"__signature__": bound}),), {}),
+            type("Built", (type("Base", (Exception,), {"__signature__": bound}),), {}),
+        ),
+    }[place]()
+
+    assert struct.__signature__ == plain.__signature__
+    assert str(struct().__signature__) == str(plain().__signature__)
+
+
+def test_a_signature_on_an_exception_struct_above_the_class_answers() -> None:
+    class Base(Exception, Struct):
+        x: int
+        __signature__ = renamed_signature()
+
+    class Built(Base):
+        y: int = 0
+
+    assert inspect.signature(Built) == renamed_signature()
+
+
+def test_a_descriptor_that_gives_none_leaves_the_next_one_to_answer() -> None:
+    class First:
+        __signature__ = AnswersNone()
+
+    class Second:
+        __signature__ = renamed_signature()
+
+    class WithASecond(First, Second, Struct):
+        x: int
+
+    class WithoutASecond(First, Struct):
+        x: int
+        __signature__ = AnswersNone()
+
+    assert inspect.signature(WithASecond) == renamed_signature()
+    assert str(inspect.signature(WithoutASecond)) == "(x: int)"
+
+
+def test_a_descriptor_for_instances_alone_leaves_the_next_one_to_answer() -> None:
+    class ForInstances:
+        __signature__ = DynamicClassAttribute(lambda self: "asked on an instance")
+
+    class Signed:
+        __signature__ = renamed_signature()
+
+    class Built(ForInstances, Struct):
+        x: int
+
+    class WithASecond(ForInstances, Signed, Struct):
+        x: int
+
+    assert str(inspect.signature(Built)) == "(x: int)"
+    assert Built(1).__signature__ == "asked on an instance"
+    assert inspect.signature(WithASecond) == renamed_signature()
+
+
+@pytest.mark.parametrize("raised", (ValueError, LookupError, KeyboardInterrupt))
+def test_a_descriptor_that_raises_is_heard(raised: type[BaseException]) -> None:
+    class Raises:
+        def __get__(self, instance: object, owner: type) -> None:
+            raise raised("no signature")
+
+    class Base:
+        __signature__ = Raises()
+
+    class Built(Base, Struct):
+        x: int
+
+    with pytest.raises(raised, match="no signature"):
+        _ = Built.__signature__
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    (
+        ({}, "cannot be read until its class has finished being created"),
+        ({"__signature__": "own"}, "own"),
+    ),
+)
+def test_a_class_being_created_answers_only_with_its_own_signature(body: dict[str, object], expected: str) -> None:
+    read: list[str] = []
+
+    class Base:
+        __signature__ = renamed_signature()
+
+        def __init_subclass__(cls) -> None:
+            try:
+                read.append(cls.__signature__)
+            except AttributeError as refusal:
+                read.append(str(refusal))
+
+    type(Struct)("Built", (Base, Struct), {"__annotations__": {"x": int}, **body})
+
+    assert len(read) == 1
+    assert read[0].endswith(expected)
+
+
+def test_a_property_reaches_the_signature_of_the_fields_through_super() -> None:
+    class Built(Struct):
+        x: int
+
+        @property
+        def __signature__(self) -> inspect.Signature:
+            return super().__signature__
+
+    assert str(Built(1).__signature__) == "(x: int)"
+
+
+def initialises(self: object, *own: object) -> None:
+    pass
+
+
+SIGNED = {"__signature__": renamed_signature()}
+INITIALISED = {"__init__": initialises}
+UNSIGNED = {"__signature__": None}
+
+
+@pytest.mark.parametrize("root", (object, Exception))
+@pytest.mark.parametrize(
+    "bodies",
+    (
+        ({}, SIGNED | INITIALISED),
+        (SIGNED | INITIALISED,),
+        (SIGNED, INITIALISED),
+        ({}, SIGNED, INITIALISED),
+        ({}, {}, SIGNED | INITIALISED),
+    ),
+)
+def test_a_signature_no_later_than_the_init_answers_as_on_a_plain_class(
+    root: type, bodies: tuple[dict[str, object], ...]
+) -> None:
+    body, *bases = bodies
+    struct, plain = struct_and_plain_class(
+        tuple(type("Base", (root,), dict(base)) for base in bases), **body
+    )
+
+    assert struct.__signature__ == plain.__signature__ == renamed_signature()
+    assert inspect.signature(struct) == inspect.signature(plain)
+
+
+@pytest.mark.parametrize(
+    "bodies",
+    (
+        (INITIALISED, SIGNED),
+        (INITIALISED, SIGNED | INITIALISED),
+        ({}, INITIALISED, SIGNED),
+        (UNSIGNED | INITIALISED, SIGNED),
+        ({}, UNSIGNED | INITIALISED, SIGNED),
+    ),
+)
+def test_an_init_ahead_of_the_signature_answers(bodies: tuple[dict[str, object], ...]) -> None:
+    body, *bases = bodies
+    built = struct_and_plain_class(tuple(type("Base", (), dict(base)) for base in bases), **body).struct
+
+    with pytest.raises(AttributeError, match="own __init__"):
+        _ = built.__signature__
+
+    assert list(inspect.signature(built).parameters) == ["own"]
+
+
+def test_none_beside_no_init_goes_on_to_the_signature_beside_one() -> None:
+    built = struct_and_plain_class(
+        (type("First", (), dict(UNSIGNED)), type("Second", (), SIGNED | INITIALISED))
+    ).struct
+
+    assert inspect.signature(built) == renamed_signature()
+
+
+def test_a_struct_with_a_signature_beside_its_init_hands_it_down() -> None:
+    base = type(Struct)("Base", (Struct,), SIGNED | INITIALISED)
+
+    assert inspect.signature(type(Struct)("Built", (base,), {})) == renamed_signature()
+
+
+def class_with_a_field_named_after_a_keyword(base: type) -> type:
+    return type(Struct)("Built", (base, Struct), {"__annotations__": {"x": int, "class": int}})
+
+
+@pytest.mark.parametrize("base", (type("Base", (), {}), Exception))
+def test_a_field_named_after_a_keyword_leaves_a_signature_that_takes_any_arguments(base: type) -> None:
+    built = class_with_a_field_named_after_a_keyword(base)
+    expected = "(*args, **kwargs)" if sys.version_info >= (3, 11) else "(x: int, class: int)"
+
+    assert str(inspect.signature(built)) == expected
+    assert str(built(1, 2).__signature__) == expected
+    assert built.__signature__ is built.__signature__
+
+    for arguments in (
+        inspect.signature(built).bind(1, 2),
+        inspect.signature(built).bind(1, **{"class": 2}),
+    ):
+        assert repr(built(*arguments.args, **arguments.kwargs)) == repr(built(1, 2))
+
+
+@pytest.mark.parametrize("raised", (MemoryError, TypeError, KeyboardInterrupt))
+def test_only_a_refused_name_leaves_a_signature_that_takes_any_arguments(
+    monkeypatch: pytest.MonkeyPatch, raised: type[BaseException]
+) -> None:
+    class Refuses(inspect.Parameter):
+        def __init__(self, name: str, *given: Any, **named: Any) -> None:
+            if name in {"x", "class"}:
+                raise raised("not about the name")
+
+            super().__init__(name, *given, **named)
+
+    monkeypatch.setattr(inspect, "Parameter", Refuses)
+
+    with pytest.raises(raised, match="not about the name"):
+        _ = class_with_a_field_named_after_a_keyword(Exception).__signature__
