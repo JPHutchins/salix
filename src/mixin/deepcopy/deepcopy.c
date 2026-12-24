@@ -161,11 +161,7 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 		PyObject * const value = *struct_slot(type, copy, i);
 
 		if (value != NULL) {
-			PY_MOVABLE(
-				deep,
-				mirrored != NULL ? deep_value(mirrored, memo, value) :
-				PyObject_CallFunctionObjArgs(deepcopy, value, memo, NULL)
-			);
+			PY_MOVABLE(deep, deep_value(deepcopy, mirrored, memo, value));
 
 			if (deep == NULL) {
 				return memo_failure(memo, key);
@@ -180,11 +176,7 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 		PyObject * const value = *(PyObject * *) ((char *) copy + offset);
 
 		if (value != NULL) {
-			PY_MOVABLE(
-				deep,
-				mirrored != NULL ? deep_value(mirrored, memo, value) :
-				PyObject_CallFunctionObjArgs(deepcopy, value, memo, NULL)
-			);
+			PY_MOVABLE(deep, deep_value(deepcopy, mirrored, memo, value));
 
 			if (deep == NULL) {
 				return memo_failure(memo, key);

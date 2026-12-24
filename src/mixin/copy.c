@@ -9,7 +9,7 @@
 
 PyObject * co_base_override(PyObject * const self, PyObject * const name) {
 	PyTypeObject * const cls = Py_TYPE(self);
-	PyObject * const mro = cls->tp_mro;
+	PY_OWNED(mro, Py_NewRef(cls->tp_mro));
 	Py_ssize_t mixin = 0;
 
 	while (
@@ -75,10 +75,7 @@ PyObject * co_base_override(PyObject * const self, PyObject * const name) {
 				resolved = py_move(&value);
 			}
 		} else if (PyObject_TypeCheck(raw, &PyClassMethod_Type)) {
-			PY_MOVABLE(
-				bound,
-				PyObject_CallMethod(raw, "__get__", "OO", Py_None, (PyObject *) Py_TYPE(self))
-			);
+			PY_MOVABLE(bound, PyObject_CallMethod(raw, "__get__", "OO", Py_None, (PyObject *) cls));
 
 			if (bound == NULL && PyErr_ExceptionMatches(PyExc_AttributeError)) {
 				PyErr_Clear();
@@ -193,6 +190,7 @@ PyObject * copy_dispatch_prologue(
 	PyObject * * const copy_module,
 	PyObject * * const copier
 ) {
+	PyTypeObject * const cls = Py_TYPE(self);
 	PY_OWNED(copy_name, copy_cached(self, hook));
 
 	if (copy_name == NULL) {
@@ -225,7 +223,7 @@ PyObject * copy_dispatch_prologue(
 		return NULL;
 	}
 
-	PY_MOVABLE(registered, dict_value_ref(dispatch_table, (PyObject *) Py_TYPE(self)));
+	PY_MOVABLE(registered, dict_value_ref(dispatch_table, (PyObject *) cls));
 
 	if (registered == NULL && PyErr_Occurred()) {
 		return NULL;
@@ -259,6 +257,7 @@ PyObject * copy_delegate(
 	char const * const uncopyable,
 	bool const dispatch_truthy
 ) {
+	PyTypeObject * const cls = Py_TYPE(self);
 	PY_MOVABLE(copy_module, NULL);
 	PY_MOVABLE(copier, NULL);
 	PY_MOVABLE(
@@ -317,7 +316,7 @@ PyObject * copy_delegate(
 					return NULL;
 				}
 
-				PY_OWNED(type_name, PyObject_Str((PyObject *) Py_TYPE(self)));
+				PY_OWNED(type_name, PyObject_Str((PyObject *) cls));
 
 				if (type_name == NULL) {
 					Py_DECREF(error);
