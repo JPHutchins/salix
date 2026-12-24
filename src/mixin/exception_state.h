@@ -16,3 +16,4 @@ enum result carry_exception_state(
 	PyObject * deepcopier,
 	PyObject * memo
 );
+bool has_an_extension_base(PyTypeObject const * cls);

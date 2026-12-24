@@ -6,7 +6,6 @@
 #include "../construct/construct.h"
 #include "../owned.h"
 
-static bool has_an_extension_base(PyTypeObject const * cls);
 static enum result carry_member(
 	PyMemberDef const * member,
 	PyObject * copy,
@@ -77,7 +76,7 @@ enum result carry_exception_state(
 	return RESULT_OK;
 }
 
-static bool has_an_extension_base(PyTypeObject const * const cls) {
+bool has_an_extension_base(PyTypeObject const * const cls) {
 	for (PyTypeObject const * owner = cls; owner != NULL; owner = owner->tp_base) {
 		if (strchr(owner->tp_name, '.') != NULL) {
 			return true;
@@ -191,6 +190,10 @@ static void test_a_copy_keeps_what_an_extension_type_hides(void) {
 	PY_OWNED(deep_copy, PyObject_CallMethod(source, "__deepcopy__", "O", memo));
 
 	assert_kept_by(deep_copy, source);
+
+	PY_OWNED(replaced, PyObject_CallMethod(source, "__replace__", NULL));
+
+	assert_kept_by(replaced, source);
 }
 
 void exception_state_tests(void) {

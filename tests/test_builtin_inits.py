@@ -1,15 +1,19 @@
 import ast
+import builtins
 import copy
 import gc
 import io
+import ssl
+import sys
 import types
 from collections import OrderedDict, defaultdict, deque
 from collections.abc import Callable
 from typing import ClassVar
 
 import pytest
+from platforms import extends_an_exception_from_an_extension_module
 
-from salix import Struct, replace, set_field
+from salix import Struct, from_mapping, replace, set_field
 
 ARGUMENTS: dict[type, tuple[object, ...]] = {
     dict: ({"k": 1},),
@@ -312,14 +316,14 @@ def test_a_struct_with_the_init_of_an_exception_is_not_replaced(borrowing: type[
         replace(borrowing.__new__(borrowing))
 
 
-def test_a_borrowed_exception_init_leaves_args_to_the_struct_s_replace() -> None:
+def test_a_replace_keeps_the_args_beside_a_borrowed_exception_init() -> None:
     class Broad:
         __init__ = Exception.__init__
 
     class Raised(Broad, ValueError, Struct, frozen=False):
         pass
 
-    assert replace(Raised("a", 1)).args == ()
+    assert replace(Raised("a", 1)).args == ("a", 1)
 
 
 def test_a_field_beside_a_borrowed_exception_init_is_refused() -> None:
@@ -334,3 +338,116 @@ def test_a_field_beside_a_borrowed_exception_init_is_refused() -> None:
             x: int
 
     assert [str(plain.value), str(raised.value)] == [refusal_naming("OSError")] * 2
+
+
+class InitFromABase(BorrowedInit, OSError, Struct, frozen=False):
+    pass
+
+
+class InitInTheBody(OSError, Struct, frozen=False):
+    __init__ = OSError.__init__
+
+
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, replace])
+@pytest.mark.parametrize("borrowing", [InitFromABase, InitInTheBody])
+def test_an_exception_with_a_borrowed_init_keeps_what_it_stores(
+    borrowing: type[Struct], duplicate: Callable[[Struct], Struct]
+) -> None:
+    error = borrowing(2, "gone")
+    error.filename = "assigned"
+    duplicated = duplicate(error)
+
+    assert duplicated is not error
+    assert (duplicated.args, duplicated.errno, duplicated.strerror, duplicated.filename) == (
+        (2, "gone"),
+        2,
+        "gone",
+        "assigned",
+    )
+
+
+def test_an_exception_with_a_borrowed_init_takes_the_given_field() -> None:
+    class Defaulted(OSError, Struct, frozen=False):
+        x: int = 1
+        __init__ = OSError.__init__
+
+    replaced = replace(Defaulted(2, "gone"), x=9)
+
+    assert (replaced.x, replaced.args, replaced.errno) == (9, (2, "gone"), 2)
+    assert from_mapping(Defaulted, {"x": 4}).x == 4
+
+
+def test_an_own_new_beside_a_borrowed_init_takes_the_fields() -> None:
+    class HttpError(OSError, Struct, frozen=False):
+        status: int
+        __init__ = OSError.__init__
+
+        def __new__(cls, status: int) -> object:
+            instance = super().__new__(cls, status, "gone")
+            set_field(instance, "status", status)
+
+            return instance
+
+    for built in (replace(HttpError(404), status=500), from_mapping(HttpError, {"status": 500})):
+        assert (built.status, built.errno, built.args) == (500, 500, (500, "gone"))
+
+
+@extends_an_exception_from_an_extension_module
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy])
+def test_a_copy_beside_a_borrowed_init_calls_no_own_new(duplicate: Callable[[Struct], Struct]) -> None:
+    class TlsError(ssl.SSLError, Struct, frozen=False):
+        host: str
+        __init__ = OSError.__init__
+
+        def __new__(cls, host: str) -> object:
+            instance = super().__new__(cls, 1, "handshake failed")
+            set_field(instance, "host", host)
+
+            return instance
+
+    duplicated = duplicate(TlsError("example"))
+
+    assert (duplicated.host, duplicated.errno, duplicated.args) == ("example", 1, (1, "handshake failed"))
+
+
+def test_the_init_of_another_exception_is_not_replaced() -> None:
+    class Misfitted(ValueError, Struct, frozen=False):
+        __init__ = OSError.__init__
+
+    with pytest.raises(TypeError, match="requires a 'OSError' object but received a 'Misfitted'"):
+        replace(Misfitted.__new__(Misfitted))
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
+def test_a_group_with_a_borrowed_init_is_not_built_from_a_mapping() -> None:
+    class Group(builtins.ExceptionGroup, Struct):
+        x: int = 1
+        __init__ = builtins.BaseExceptionGroup.__init__
+
+    with pytest.raises(TypeError, match=r"Group\(\) takes no keyword arguments"):
+        from_mapping(Group, {"x": 4})
+
+
+@pytest.mark.parametrize("built_in", [ImportError, OSError])
+def test_a_mapping_builds_a_fieldless_exception_with_a_borrowed_init_as_one_without(
+    built_in: type[Exception],
+) -> None:
+    def described(namespace: dict[str, object]) -> tuple[object, ...]:
+        hooked: list[object] = []
+        built = type(Struct)(
+            "Built",
+            (built_in, Struct),
+            {"__post_init__": lambda self: hooked.append(self.args), **namespace},
+            frozen=False,
+        )
+        error = from_mapping(built, {})
+
+        with pytest.raises(TypeError) as refused:
+            from_mapping(built, {"name": "module"})
+
+        return hooked, error.args, getattr(error, "characters_written", "unset"), str(refused.value)
+
+    borrowed = described({"__init__": built_in.__init__})
+
+    assert borrowed == described({})
+    assert borrowed[0] == [()]

@@ -1,6 +1,7 @@
 #include <Python.h>
 
 #include "construct.h"
+#include "../mixin/exception_state.h"
 #include "../owned.h"
 #include "../result.h"
 #include "../types.h"
@@ -196,9 +197,20 @@ PyObject * Struct_replace(
 				return NULL;
 			}
 
+			bool const carries_state = (
+				!type->struct_group_family &&
+				(
+					cls->tp_init == Struct_init_wrapper ||
+					cls->tp_init == type->struct_installed_init
+				) &&
+				!runs_an_author_new(cls)
+			);
 			bool allocated_route = false;
 
-			if (PyTuple_GET_SIZE(positionals) > 0) {
+			if (
+				PyTuple_GET_SIZE(positionals) > 0 &&
+				(!carries_state || has_an_extension_base(cls))
+			) {
 				replaced = cls->tp_new(cls, positionals, NULL);
 
 				if (
@@ -302,16 +314,8 @@ PyObject * Struct_replace(
 					}
 				} else
 #endif
-				if (allocated_route) {
-					if (
-						set_exception_args_from_original(
-							type,
-							replaced,
-							self,
-							NULL,
-							NULL
-						) != RESULT_OK
-					) {
+				if (allocated_route || carries_state) {
+					if (carry_exception_state(type, replaced, self, NULL, NULL) != RESULT_OK) {
 						return NULL;
 					}
 				}
@@ -444,10 +448,24 @@ PyObject * Struct_replace(
 	}
 #endif
 
+	bool const is_exception = is_exception_struct(cls);
+
+	if (
+		is_exception &&
+		!type->struct_group_family &&
+		(type->struct_field_count == 0 || !runs_an_author_new(cls)) &&
+		carry_exception_state(type, copy, self, NULL, NULL) != RESULT_OK
+	) {
+		return NULL;
+	}
+
 	Py_ssize_t const explicit_count = (
-		is_exception_struct(
-			cls
-		) ? explicit_field_prefix(type, 0, keyword_names, carried_payload_count(type, self)) :
+		is_exception ? explicit_field_prefix(
+			type,
+			0,
+			keyword_names,
+			carried_payload_count(type, self)
+		) :
 		0
 	);
 
@@ -456,7 +474,10 @@ PyObject * Struct_replace(
 	}
 
 	if (
-		set_exception_args_from_fields(type, copy, explicit_count) != RESULT_OK ||
+		(
+			is_exception &&
+			set_exception_args_from_fields(type, copy, explicit_count) != RESULT_OK
+		) ||
 		run_post_init(type, copy) != RESULT_OK ||
 		(
 			type->struct_post_init != NULL &&

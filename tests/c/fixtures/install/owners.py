@@ -56,6 +56,10 @@ class RaisedBroadly(Broad, ValueError, Struct, frozen=False):
     pass
 
 
+class Misfitted(ValueError, Struct, frozen=False):
+    __init__ = OSError.__init__
+
+
 class Builder(Protocol):
     def build(self) -> object: ...
 
@@ -87,6 +91,7 @@ result = {
     "deque": deque,
     "foreign": Foreign,
     "raised_broadly": RaisedBroadly,
+    "misfitted": Misfitted,
     "protocol_placeholder": Built,
     "protocol_subclass": BuiltSubclass,
     "authored_namespace": {"__init__": init},
