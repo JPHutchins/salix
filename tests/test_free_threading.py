@@ -877,3 +877,23 @@ def test_a_list_of_pairs_is_safe_to_read_while_another_thread_changes_it(struct_
                 assert "items() must yield (str, value) pairs" in str(refused)
 
     run_in_roles((write,) + (read,) * (THREADS - 1))
+
+
+def test_threads_can_build_an_exception_whose_new_returns_the_same_instance() -> None:
+    kept: list[BaseException] = []
+
+    class Shared(ValueError, Struct, frozen=False):
+        x: object
+        y: object
+
+        def __new__(cls, *arguments: object, **keywords: object) -> BaseException:
+            return kept[0] if kept else super().__new__(cls, *arguments)
+
+    kept.append(Shared(object(), object()))
+
+    def work() -> None:
+        for _ in range(ITERATIONS):
+            assert Shared(object(), object()).x is not None
+            assert Shared(x=object(), y=object()).y is not None
+
+    run_on_every_thread(work)
