@@ -139,10 +139,14 @@ enum result install_fields(
 }
 
 static bool author_new_in_chain(PyTypeObject * const cls) {
+	PY_MOVABLE(held, NULL);
+
 	for (PyTypeObject * entry = cls; entry != NULL; entry = entry->tp_base) {
 		if ((entry->tp_flags & Py_TPFLAGS_HEAPTYPE) == 0) {
 			break;
 		}
+
+		Py_XSETREF(held, Py_NewRef((PyObject *) entry));
 
 		int const present = dict_has_string(entry->tp_dict, "__new__");
 

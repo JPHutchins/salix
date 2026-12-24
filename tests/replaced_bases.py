@@ -58,6 +58,21 @@ def print_whether_a_walk_holds_the_bases(walk: str) -> None:
     )
 
 
+def print_whether_a_search_for_new_holds_bases_that_were_replaced_before() -> None:
+    warnings.simplefilter("ignore", RuntimeWarning)
+    first, second = ReplacesTheBasesWhenCompared("__new__"), ReplacesTheBasesWhenCompared("__new__")
+    base = slotted("Base", (slotted("Before"),), {first: None})
+    between = [slotted("Between", (slotted("Below"),), {second: None})]
+    replace_the_bases_again = replacement(base, weakref.ref(between[0]), slotted("After"))
+
+    def replace_the_bases() -> None:
+        base.__bases__ = (between.pop(),)
+        second.replace_the_bases.append(replace_the_bases_again)
+
+    built = type(Struct)("Built", (base, Struct), {"armed": ArmsWhenNamed(first, replace_the_bases)})
+    print(built(), second.old_base_was_held)
+
+
 def print_whether_a_metaclass_walk_holds_the_bases() -> None:
     replace_the_bases: list[Callable[[], bool]] = []
     old_base_was_held: list[bool] = []
@@ -81,6 +96,35 @@ def print_whether_a_metaclass_walk_holds_the_bases() -> None:
     replace_the_bases.append(replacement(metaclass, weakref.ref(before), after))
     del before
     print(answer_of(lambda: type(Struct)("Built", (parent,), {}, frozen=True)), old_base_was_held)
+
+
+def print_whether_a_comparison_holds_the_bases_of_an_unplanned_class() -> None:
+    replace_the_bases: list[Callable[[], bool]] = []
+    old_base_was_held: list[bool] = []
+
+    class BuildsOnOtherBases(type(Struct)):  # type: ignore[misc]
+        def __new__(metatype, name: str, bases: Any, namespace: Any) -> Any:
+            del bases
+            built = struct_of(name, (struct_of("First"), struct_of("Second")), namespace)
+            replace_the_bases.append(replacement(built, weakref.ref(built.__bases__[1]), struct_of("After")))
+
+            return built
+
+        def __eq__(cls, other: object) -> bool:
+            del other
+
+            if replace_the_bases:
+                old_base_was_held.append(replace_the_bases.pop()())
+
+            return True
+
+        __hash__ = type.__hash__
+
+    def struct_of(name: str, bases: tuple[type, ...] = (Struct,), namespace: Mapping[Any, object] = {}) -> Any:
+        return type(Struct).__new__(BuildsOnOtherBases, name, bases, dict(namespace))
+
+    given = (struct_of("GivenFirst"), struct_of("GivenSecond"))
+    print(answer_of(lambda: type(Struct)("Built", given, {})), old_base_was_held)
 
 
 def print_whether_a_signature_read_from_an_instance_holds_its_class() -> None:

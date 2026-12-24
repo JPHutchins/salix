@@ -56,11 +56,27 @@ print_whether_a_walk_holds_the_bases({walk!r})
 
 
 @starts_a_subprocess
+def test_a_search_for_new_holds_bases_that_a_key_replaced_before() -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+from replaced_bases import print_whether_a_search_for_new_holds_bases_that_were_replaced_before
+print_whether_a_search_for_new_holds_bases_that_were_replaced_before()
+""", imports_test_helpers=True) == "Built() [True]"
+
+
+@starts_a_subprocess
 def test_a_class_build_holds_the_bases_that_a_metaclass_of_its_metaclass_replaces() -> None:
     assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
 from replaced_bases import print_whether_a_metaclass_walk_holds_the_bases
 print_whether_a_metaclass_walk_holds_the_bases()
 """, imports_test_helpers=True) == "Built [True]"
+
+
+@starts_a_subprocess
+def test_a_class_build_holds_the_bases_that_their_comparison_replaces() -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+from replaced_bases import print_whether_a_comparison_holds_the_bases_of_an_unplanned_class
+print_whether_a_comparison_holds_the_bases_of_an_unplanned_class()
+""", imports_test_helpers=True) == "BuildsOnOtherBases.__new__ returned a struct class this call did not plan [True]"
 
 
 @starts_a_subprocess
