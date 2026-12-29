@@ -144,23 +144,7 @@ PyObject * copy_dispatch_prologue(
 	}
 
 	PY_MOVABLE(module, state == NULL ? PyImport_ImportModule("copy") : NULL);
-	PyObject * const copy_module = state != NULL ? borrowed_copy_module(state) : module;
-
-	if (copy_module == NULL) {
-		return NULL;
-	}
-
-	PY_OWNED(
-		dispatch_table,
-		state != NULL ? PyObject_GetAttr(copy_module, state->copy_cache[COPY_DISPATCH_TABLE_NAME]) :
-		PyObject_GetAttrString(copy_module, "dispatch_table")
-	);
-
-	if (dispatch_table == NULL) {
-		return NULL;
-	}
-
-	PY_MOVABLE(registered, dict_value_ref(dispatch_table, (PyObject *) cls));
+	PY_MOVABLE(registered, registered_copier(state, module, cls));
 
 	if (registered == NULL && PyErr_Occurred()) {
 		return NULL;

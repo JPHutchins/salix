@@ -12,6 +12,7 @@ int copies_through_reduce(StructType * type);
 enum result pickle_cache_fill(struct salix_state * state);
 enum result copy_cache_fill(struct salix_state * state);
 PyObject * copy_cached_build(enum copy_cached kind);
+PyObject * registered_copier(struct salix_state * state, PyObject * imported, PyTypeObject * cls);
 PyObject * borrowed_copy_module(struct salix_state * state);
 PyObject * Struct_deepcopy(PyObject * self, PyObject * memo);
 PyObject * fresh_deepcopy(struct salix_state * state, PyObject * deepcopy, PyObject * value);

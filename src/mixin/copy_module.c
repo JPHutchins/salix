@@ -5,6 +5,31 @@
 #include "../result.h"
 #include "../types.h"
 
+PyObject * registered_copier(
+	struct salix_state * const state,
+	PyObject * const imported,
+	PyTypeObject * const cls
+) {
+	PyObject * const copy_module = state != NULL ? borrowed_copy_module(state) : imported;
+	PY_OWNED(
+		table,
+		(
+			copy_module == NULL ? NULL :
+			state != NULL ? PyObject_GetAttr(
+				copy_module,
+				state->copy_cache[COPY_DISPATCH_TABLE_NAME]
+			) :
+			PyObject_GetAttrString(copy_module, "dispatch_table")
+		)
+	);
+
+	return (
+		table == NULL ? NULL :
+		PyDict_CheckExact(table) ? dict_value_ref(table, (PyObject *) cls) :
+		PyObject_CallMethod(table, "get", "O", cls)
+	);
+}
+
 PyObject * borrowed_copy_module(struct salix_state * const state) {
 	if (published(&state->copy_module) == NULL) {
 		PY_OWNED(imported, PyImport_ImportModule("copy"));
