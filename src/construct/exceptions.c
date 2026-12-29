@@ -352,6 +352,8 @@ enum result set_exception_args_from_fields(
 		return RESULT_ERROR;
 	}
 
+	STRUCT_BEGIN_CRITICAL_SECTION(self);
+
 	for (Py_ssize_t i = 0; i < bound_count; ++i) {
 		PyObject * const value = *struct_slot(type, self, i);
 
@@ -364,7 +366,50 @@ enum result set_exception_args_from_fields(
 		PyTuple_SET_ITEM(args, i, Py_NewRef(value));
 	}
 
+	STRUCT_END_CRITICAL_SECTION();
+
 	return store_exception_args(self, py_move(&args));
+}
+
+enum result bind_over_new(
+	StructType const * const type,
+	PyObject * const self,
+	PyObject * const * const arguments,
+	Py_ssize_t const positional_count,
+	PyObject * const keyword_names
+) {
+	PyObject * const slots = PyMem_Calloc(1, (size_t) Py_TYPE(self)->tp_basicsize);
+
+	if (slots == NULL) {
+		PyErr_NoMemory();
+
+		return RESULT_ERROR;
+	}
+
+	bind_positional(type, slots, arguments, positional_count, true);
+	enum result const bound =
+		bind_keywords(type, slots, arguments, positional_count, keyword_names);
+
+	STRUCT_BEGIN_CRITICAL_SECTION(self);
+
+	for (Py_ssize_t i = 0; bound == RESULT_OK && i < type->struct_field_count; i += 1) {
+		if (*struct_slot(type, slots, i) != NULL) {
+			PyObject * const set_by_new = *struct_slot(type, self, i);
+
+			*struct_slot(type, self, i) = *struct_slot(type, slots, i);
+			*struct_slot(type, slots, i) = set_by_new;
+		}
+	}
+
+	STRUCT_END_CRITICAL_SECTION();
+
+	for (Py_ssize_t i = 0; i < type->struct_field_count; i += 1) {
+		Py_XDECREF(*struct_slot(type, slots, i));
+	}
+
+	PyMem_Free(slots);
+
+	return bound;
 }
 
 Py_ssize_t bound_field_prefix(

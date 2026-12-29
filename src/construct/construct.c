@@ -5,6 +5,8 @@
 #include "../result.h"
 #include "../types.h"
 
+static bool has_own_new(PyTypeObject * cls);
+
 static PyObject * interned_value(StructType const * const type, bool const no_arguments) {
 	PyObject * const singleton = type->struct_singleton;
 
@@ -295,12 +297,19 @@ PyObject * Struct_vectorcall(
 		}
 	}
 
-	bind_positional(type, self, arguments, positional_count, !fallback_allocated);
+	enum result bound = RESULT_OK;
 
-	if (
-		bind_keywords(type, self, arguments, positional_count, keyword_names) != RESULT_OK ||
-		fill_defaults(type, self, true) != RESULT_OK
-	) {
+	if (has_own_new(python_class) && !fallback_allocated) {
+		bound = bind_over_new(type, self, arguments, positional_count, keyword_names);
+	} else {
+		bind_positional(type, self, arguments, positional_count, !fallback_allocated);
+
+		if (keyword_names != NULL) {
+			bound = bind_keywords(type, self, arguments, positional_count, keyword_names);
+		}
+	}
+
+	if (bound != RESULT_OK || fill_defaults(type, self, true) != RESULT_OK) {
 		return NULL;
 	}
 
@@ -353,6 +362,16 @@ PyObject * Struct_vectorcall(
 	}
 
 	return py_move(&self);
+}
+
+static bool has_own_new(PyTypeObject * const cls) {
+	PyTypeObject * built_in = cls;
+
+	while (PyType_HasFeature(built_in, Py_TPFLAGS_HEAPTYPE)) {
+		built_in = built_in->tp_base;
+	}
+
+	return cls->tp_new != built_in->tp_new;
 }
 
 enum result refuse_a_builtin_init(StructType const * const type, char const * const operation) {
