@@ -422,11 +422,8 @@ enum result refuse_unplanned_class(
 		return RESULT_ERROR;
 	}
 
-	int const same_bases = PyObject_RichCompareBool(
-		struct_class->heap_type.ht_type.tp_bases,
-		bases,
-		Py_EQ
-	);
+	PY_OWNED(built_bases, Py_NewRef(struct_class->heap_type.ht_type.tp_bases));
+	int const same_bases = PyObject_RichCompareBool(built_bases, bases, Py_EQ);
 
 	if (same_bases < 0) {
 		return RESULT_ERROR;
@@ -437,7 +434,7 @@ enum result refuse_unplanned_class(
 		same_init_vars == 0 ||
 		same_name == 0 ||
 		same_bases == 0 ||
-		find_struct_base(struct_class->heap_type.ht_type.tp_bases) != base
+		find_struct_base(built_bases) != base
 	) {
 		return refuse_unplanned(struct_class);
 	}

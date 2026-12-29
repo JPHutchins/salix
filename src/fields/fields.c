@@ -298,11 +298,10 @@ void field_plan_clear(struct field_plan * const plan) {
 }
 
 static PyObject * class_value_in_mro(PyTypeObject * const created, PyObject * const name) {
-	for (Py_ssize_t i = 1; i < PyTuple_GET_SIZE(created->tp_mro); i += 1) {
-		PY_OWNED(
-			entry_dict,
-			struct_type_dict((PyTypeObject *) PyTuple_GET_ITEM(created->tp_mro, i))
-		);
+	PY_OWNED(mro, Py_NewRef(created->tp_mro));
+
+	for (Py_ssize_t i = 1; i < PyTuple_GET_SIZE(mro); i += 1) {
+		PY_OWNED(entry_dict, struct_type_dict((PyTypeObject *) PyTuple_GET_ITEM(mro, i)));
 
 		if (entry_dict == NULL) {
 			return NULL;

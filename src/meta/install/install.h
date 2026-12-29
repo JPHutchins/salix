@@ -14,5 +14,5 @@ enum result refuse_dropped_fields(
 	PyTypeObject const * constructing
 );
 bool group_family_in_mro(PyTypeObject * cls);
-struct constructing constructing_type(PyTypeObject * cls);
-bool defines_own_init(StructType * struct_class, PyObject * namespace);
+struct constructing constructing_type(PyTypeObject * cls, PyObject * mro);
+bool defines_own_init(StructType * struct_class, PyObject * mro, PyObject * namespace);

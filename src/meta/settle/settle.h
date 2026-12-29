@@ -77,7 +77,7 @@ enum result resolve_dunder(
 );
 
 enum result mro_dunders_of(
-	PyTypeObject * type,
+	PyObject * mro,
 	PyObject * * resolved_eq,
 	PyObject * * resolved_ne,
 	PyObject * * resolved_repr,
@@ -97,7 +97,7 @@ enum result mro_dunders_of(
 bool honoured_owner(PyTypeObject * owner, PyTypeObject * first_struct);
 
 int honours_a_body_comparison(
-	PyTypeObject * type,
+	PyObject * mro,
 	PyTypeObject * first_struct,
 	PyObject * original_namespace,
 	struct salix_state const * state
