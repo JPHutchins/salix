@@ -127,13 +127,19 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 		return py_move(&short_circuit);
 	}
 
+	PyObject * const known = borrowed_while_copy_is_unchanged(
+		type->struct_state,
+		&type->struct_state->copy_deepcopy
+	);
 	PY_OWNED(
-		deepcopy,
-		PyObject_GetAttr(
+		looked_up,
+		known == NULL ? PyObject_GetAttr(
 			imported != NULL ? imported : borrowed_copy_module(type->struct_state),
 			type->struct_state->copy_cache[COPY_DEEPCOPY_NAME]
-		)
+		) :
+		NULL
 	);
+	PyObject * const deepcopy = known != NULL ? known : looked_up;
 
 	if (deepcopy == NULL) {
 		return memo_failure(memo, key);

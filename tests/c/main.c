@@ -26,6 +26,7 @@ int main(void) {
 	class_tests();
 	comparison_tests();
 	construct_tests();
+	copy_module_tests();
 	copy_tests();
 	count_by_tests();
 	deepcopy_tests();
