@@ -1016,6 +1016,24 @@ class TestMutableDefaults:
 
         assert len(calls) == 1
 
+    @pytest.mark.parametrize("name", ["__copy__", "__reduce_ex__"])
+    def test_a_struct_default_with_another_method_of_struct_as_its_deepcopy_is_shared_when_that_fails(
+        self, name: str
+    ) -> None:
+        inner = type(Struct)(
+            "Inner",
+            (Struct,),
+            {"__annotations__": {"values": list}, "__module__": __name__, "__deepcopy__": getattr(Struct, name)},
+        )([1])
+
+        class Holder(Struct):
+            held: object = inner
+
+        with pytest.raises(TypeError):
+            copy.deepcopy(inner)
+
+        assert Holder().held is inner
+
     def test_a_struct_default_whose_getattribute_sees_the_lookup_is_copied_through_it(self):
         looked_up: list[str] = []
 
@@ -1136,6 +1154,62 @@ class TestMutableDefaults:
             inner: WithCoBase = WithCoBase([1])
 
         assert Holder().inner == copy.deepcopy(Holder._struct_defaults_[0])
+
+    @pytest.mark.parametrize("position", ["class", "before", "after"])
+    def test_a_deepcopy_hook_that_comes_and_goes_after_the_first_copy_of_a_default_is_followed(
+        self, position: str
+    ) -> None:
+        class Before:
+            __slots__ = ()
+
+        class After:
+            __slots__ = ()
+
+        class Inner(*((Before, Struct, After) if position == "after" else (Before, Struct))):
+            values: list
+
+        class Holder(Struct):
+            inner: object = Inner([1])
+
+        owner = {"class": Inner, "before": Before, "after": After}[position]
+
+        def copies() -> list[object]:
+            return [Holder().inner, copy.deepcopy(Holder._struct_defaults_[0])]
+
+        assert copies() == [Inner([1])] * 2
+
+        owner.__deepcopy__ = lambda self, memo: "hooked"
+
+        assert copies() == ["hooked"] * 2
+
+        del owner.__deepcopy__
+
+        assert copies() == [Inner([1])] * 2
+
+    def test_a_deepcopy_hook_on_a_base_added_after_the_first_copy_of_a_default_is_followed(self) -> None:
+        class Plain:
+            __slots__ = ()
+
+        class Before(Plain):
+            __slots__ = ()
+
+        class Hooked:
+            __slots__ = ()
+
+            def __deepcopy__(self, memo: dict[int, object]) -> object:
+                return "hooked"
+
+        class Inner(Before, Struct):
+            values: list
+
+        class Holder(Struct):
+            inner: object = Inner([1])
+
+        assert Holder().inner == Inner([1])
+
+        Before.__bases__ = (Hooked,)
+
+        assert Holder().inner == "hooked"
 
     @pytest.mark.parametrize(
         "options",
