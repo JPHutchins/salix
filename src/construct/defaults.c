@@ -1,5 +1,4 @@
 #include <Python.h>
-#include <stdatomic.h>
 
 #include "construct.h"
 #include "../owned.h"
@@ -8,9 +7,9 @@
 #include "../types.h"
 #include "../mixin/mixin.h"
 
-typedef PyObject * (*default_copier)(struct salix_state * state, PyObject * declared);
+typedef PyObject * (*default_copier)(struct copy_request request, PyObject * declared);
 
-static PyObject * deepcopy_function(void);
+static PyObject * borrowed_default_deepcopy(struct salix_state * state);
 
 static PyObject * copy_list(PyObject * const declared) {
 	return PyList_GetSlice(declared, 0, PyList_GET_SIZE(declared));
@@ -20,14 +19,17 @@ static PyObject * copy_declared(PyObject * const declared, PyObject * const seed
 	return PyObject_CallOneArg((PyObject *) Py_TYPE(declared), seed);
 }
 
-static PyObject * deep_copy_or_share(struct salix_state * const state, PyObject * const declared) {
-	PY_OWNED(deepcopy, deepcopy_function());
+static PyObject * deep_copy_or_share(struct copy_request const request, PyObject * const declared) {
+	PyObject * const deepcopy = borrowed_default_deepcopy(request.state);
 
 	if (deepcopy == NULL) {
 		return NULL;
 	}
 
-	PY_MOVABLE(mirrored, fresh_deepcopy(state, deepcopy, declared));
+	PY_MOVABLE(
+		mirrored,
+		request.mirrors_deepcopy ? fresh_deepcopy(request.state, deepcopy, declared) : NULL
+	);
 	PY_MOVABLE(
 		deep_copied,
 		mirrored != NULL || PyErr_Occurred() ? py_move(&mirrored) :
@@ -48,7 +50,7 @@ static PyObject * deep_copy_or_share(struct salix_state * const state, PyObject 
 }
 
 static PyObject * copy_or_base(
-	struct salix_state * const state,
+	struct copy_request const request,
 	PyObject * const declared,
 	PyObject * (* const base_copy) (PyObject *)
 ) {
@@ -59,7 +61,7 @@ static PyObject * copy_or_base(
 	}
 
 	if (size > 0) {
-		return deep_copy_or_share(state, declared);
+		return deep_copy_or_share(request, declared);
 	}
 
 	PY_MOVABLE(seed, base_copy(declared));
@@ -83,23 +85,23 @@ static PyObject * copy_or_base(
 	return base_copy(declared);
 }
 
-static PyObject * copy_list_or_base(struct salix_state * const state, PyObject * const declared) {
-	return copy_or_base(state, declared, copy_list);
+static PyObject * copy_list_or_base(struct copy_request const request, PyObject * const declared) {
+	return copy_or_base(request, declared, copy_list);
 }
 
-static PyObject * copy_dict_or_base(struct salix_state * const state, PyObject * const declared) {
-	return copy_or_base(state, declared, PyDict_Copy);
+static PyObject * copy_dict_or_base(struct copy_request const request, PyObject * const declared) {
+	return copy_or_base(request, declared, PyDict_Copy);
 }
 
-static PyObject * copy_set_or_base(struct salix_state * const state, PyObject * const declared) {
-	return copy_or_base(state, declared, PySet_New);
+static PyObject * copy_set_or_base(struct copy_request const request, PyObject * const declared) {
+	return copy_or_base(request, declared, PySet_New);
 }
 
 static PyObject * copy_bytearray_or_base(
-	struct salix_state * const state,
+	struct copy_request const request,
 	PyObject * const declared
 ) {
-	return copy_or_base(state, declared, PyByteArray_FromObject);
+	return copy_or_base(request, declared, PyByteArray_FromObject);
 }
 
 static default_copier copies_default(PyTypeObject * const kind) {
@@ -126,38 +128,24 @@ static default_copier copies_default(PyTypeObject * const kind) {
 	return NULL;
 }
 
-static _Atomic (PyObject *) cached_deepcopy = NULL;
+static PyObject * borrowed_default_deepcopy(struct salix_state * const state) {
+	if (published(&state->default_deepcopy) == NULL) {
+		PY_OWNED(copy_module, PyImport_ImportModule("copy"));
+		PY_OWNED(
+			deepcopy,
+			copy_module != NULL ?
+				PyObject_GetAttr(copy_module, state->copy_cache[COPY_DEEPCOPY_NAME]) :
+			NULL
+		);
 
-static PyObject * deepcopy_function(void) {
-	PyObject * const published = atomic_load_explicit(&cached_deepcopy, memory_order_acquire);
-
-	if (published != NULL) {
-		return Py_NewRef(published);
-	}
-
-	PY_OWNED(module, PyImport_ImportModule("copy"));
-
-	if (module == NULL) {
-		return NULL;
-	}
-
-	PY_OWNED(resolved, PyObject_GetAttrString(module, "deepcopy"));
-
-	if (resolved == NULL) {
-		return NULL;
-	}
-
-	STRUCT_BEGIN_CRITICAL_SECTION(module);
-		if (atomic_load_explicit(&cached_deepcopy, memory_order_relaxed) == NULL) {
-			atomic_store_explicit(&cached_deepcopy, Py_NewRef(resolved), memory_order_release);
+		if (deepcopy == NULL) {
+			return NULL;
 		}
-	STRUCT_END_CRITICAL_SECTION();
 
-	return Py_NewRef(atomic_load_explicit(&cached_deepcopy, memory_order_acquire));
-}
+		publish_if_first(&state->default_deepcopy, deepcopy);
+	}
 
-void defaults_free(void) {
-	Py_XDECREF(atomic_exchange_explicit(&cached_deepcopy, NULL, memory_order_acq_rel));
+	return published(&state->default_deepcopy);
 }
 
 enum default_probe { DEFAULT_PROBE_SHARE, DEFAULT_PROBE_DEEPCOPY, DEFAULT_PROBE_ERROR };
@@ -273,7 +261,7 @@ static bool copying_can_run_user_code(PyObject * const declared) {
 	return !is_builtin_container || PyObject_Size(declared) > 0;
 }
 
-PyObject * struct_default_copy(struct salix_state * const state, PyObject * const declared) {
+PyObject * struct_default_copy(struct copy_request const request, PyObject * const declared) {
 	if (is_immutable_throughout(declared)) {
 		return Py_NewRef(declared);
 	}
@@ -282,18 +270,18 @@ PyObject * struct_default_copy(struct salix_state * const state, PyObject * cons
 	default_copier const copy = copies_default(Py_TYPE(declared));
 
 	if (copy != NULL) {
-		return copy(state, declared);
+		return copy(request, declared);
 	}
 
 	if (is_mutable_struct(declared)) {
-		return deep_copy_or_share(state, declared);
+		return deep_copy_or_share(request, declared);
 	}
 
 	switch (predicted_struct_probe(declared)) {
 		case PROBE_PREDICTED_SHARE:
 			return Py_NewRef(declared);
 		case PROBE_PREDICTED_DEEPCOPY:
-			return deep_copy_or_share(state, declared);
+			return deep_copy_or_share(request, declared);
 		case PROBE_UNPREDICTED:
 			break;
 	}
@@ -307,7 +295,7 @@ PyObject * struct_default_copy(struct salix_state * const state, PyObject * cons
 			return NULL;
 	}
 
-	return deep_copy_or_share(state, declared);
+	return deep_copy_or_share(request, declared);
 }
 
 PyObject * Struct_set_field(PyObject * const module, PyObject * const arguments) {

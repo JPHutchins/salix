@@ -27,7 +27,7 @@ struct field_plan {
 	PyObject * default_by_name;
 	struct parameter_shape * parameter_shapes;
 	Py_ssize_t positional_count;
-	PyObject * missing;
+	struct salix_state * state;
 };
 
 enum keyword_only_choice : unsigned char {
@@ -47,7 +47,7 @@ struct field_plan field_plan_build(
 	PyObject * bases,
 	PyObject * namespace,
 	bool class_keyword_only,
-	PyObject * missing
+	struct salix_state * state
 );
 
 enum result field_plan_resolve_mro_defaults(struct field_plan * plan, PyTypeObject * created);

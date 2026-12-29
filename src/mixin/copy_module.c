@@ -5,28 +5,18 @@
 #include "../result.h"
 #include "../types.h"
 
-static PyObject * copy_cached_build(enum copy_cached kind);
+PyObject * borrowed_copy_module(struct salix_state * const state) {
+	if (published(&state->copy_module) == NULL) {
+		PY_OWNED(imported, PyImport_ImportModule("copy"));
 
-PyObject * copy_module_of(PyObject * const self) {
-	struct salix_state * const state = created_struct_state_of(self);
+		if (imported == NULL) {
+			return NULL;
+		}
 
-	if (state == NULL) {
-		return PyImport_ImportModule("copy");
+		publish_if_first(&state->copy_module, imported);
 	}
 
-	if (published(&state->copy_module) != NULL) {
-		return Py_NewRef(published(&state->copy_module));
-	}
-
-	PY_OWNED(imported, PyImport_ImportModule("copy"));
-
-	if (imported == NULL) {
-		return NULL;
-	}
-
-	publish_if_first(&state->copy_module, imported);
-
-	return Py_NewRef(published(&state->copy_module));
+	return published(&state->copy_module);
 }
 
 enum result copy_cache_fill(struct salix_state * const state) {
@@ -41,13 +31,7 @@ enum result copy_cache_fill(struct salix_state * const state) {
 	return RESULT_OK;
 }
 
-PyObject * copy_cached(PyObject * const self, enum copy_cached const kind) {
-	struct salix_state const * const state = created_struct_state_of(self);
-
-	return state != NULL ? Py_NewRef(state->copy_cache[kind]) : copy_cached_build(kind);
-}
-
-static PyObject * copy_cached_build(enum copy_cached const kind) {
+PyObject * copy_cached_build(enum copy_cached const kind) {
 	static char const * const names[] = {
 		[COPY_SHALLOW_HOOK_NAME] = "__copy__",
 		[COPY_DEEP_HOOK_NAME] = "__deepcopy__",

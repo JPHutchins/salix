@@ -1,4 +1,5 @@
 import copy
+import sysconfig
 import weakref
 
 import pytest
@@ -422,3 +423,78 @@ def test_a_second_salix_module_copies_pickles_refuses_and_describes_fields_from_
         gc.collect()
         print(first_module() is None, used(Second))
     """).splitlines() == ["FrozenInstanceError", "rebound rebound True", "True FrozenInstanceError"]
+
+
+@starts_a_subprocess
+def test_each_salix_module_copies_defaults_with_the_deepcopy_it_found_itself() -> None:
+    assert printed_by_a_fresh_interpreter("""
+        import copy, gc, sys, weakref
+
+        real = copy.deepcopy
+        copy.deepcopy = lambda value, memo=None: [*real(value, memo), 'replaced']
+        replaced = weakref.ref(copy.deepcopy)
+        import salix
+
+        class First(salix.Struct):
+            value: list = [1]
+
+        first_module = weakref.ref(sys.modules['salix'])
+        copy.deepcopy = real
+
+        for name in [name for name in sys.modules if name == 'salix' or name.startswith('salix.')]:
+            del sys.modules[name]
+        import salix
+
+        class Second(salix.Struct):
+            value: list = [1]
+
+        print(First().value, Second().value)
+        del First
+        gc.collect()
+        gc.collect()
+        print(first_module(), replaced(), Second().value)
+    """).splitlines() == ["[1, 'replaced', 'replaced'] [1]", "None None [1]"]
+
+
+@pytest.mark.skipif(
+    bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+    reason="a free-threaded build loads salix only in the main interpreter",
+)
+@starts_a_subprocess
+def test_a_default_is_copied_after_the_interpreter_that_copied_one_first_has_ended() -> None:
+    assert printed_by_a_fresh_interpreter("""
+        import sys
+
+        if sys.version_info >= (3, 13):
+            import _interpreters as interpreters
+
+            first = interpreters.create('legacy')
+            run = interpreters.exec
+        else:
+            import _xxsubinterpreters as interpreters
+
+            first = interpreters.create(isolated=False)
+            run = interpreters.run_string
+
+        failure = run(first, f'''if True:
+            import sys
+            sys.path[:] = {sys.path!r}
+            import salix
+
+            class Holder(salix.Struct):
+                value: list = [[1]]
+
+            assert Holder().value == [[1]]
+        ''')
+        import salix
+
+        class Plain:
+            pass
+
+        class Holder(salix.Struct):
+            value: list = [Plain()]
+
+        copied = Holder().value
+        interpreters.destroy(first)
+        print(failure, type(copied[0]).__name__, type(Holder().value[0]).__name__, Holder().value[0] is copied[0])
+    """) == "None Plain Plain False"

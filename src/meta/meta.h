@@ -128,6 +128,7 @@ struct salix_state {
 	PyObject * frozen_instance_error;
 	PyObject * copyreg_module;
 	_Atomic (PyObject *) deepcopy_tables;
+	_Atomic (PyObject *) default_deepcopy;
 	PyObject * missing;
 	PyObject * empty_metadata;
 };

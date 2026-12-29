@@ -316,7 +316,7 @@ PyObject * fresh_deepcopy(
 	PyObject * const deepcopy,
 	PyObject * const value
 ) {
-	PY_OWNED(tables, state != NULL ? deepcopy_tables(state, deepcopy) : NULL);
+	PyObject * const tables = borrowed_deepcopy_tables(state, deepcopy);
 
 	if (tables == NULL || PyTuple_GET_ITEM(tables, DEEPCOPY_FUNCTION) != deepcopy) {
 		return NULL;

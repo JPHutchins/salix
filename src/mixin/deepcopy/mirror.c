@@ -55,21 +55,19 @@ static PyObject * deepcopy_tables_build(PyObject * const copy_module, PyObject *
 	return py_move(&tables);
 }
 
-PyObject * deepcopy_tables(struct salix_state state[static 1], PyObject * const deepcopy) {
-	if (published(&state->deepcopy_tables) != NULL) {
-		return Py_NewRef(published(&state->deepcopy_tables));
+PyObject * borrowed_deepcopy_tables(struct salix_state state[static 1], PyObject * const deepcopy) {
+	if (published(&state->deepcopy_tables) == NULL) {
+		PY_OWNED(copy_module, PyImport_ImportModule("copy"));
+		PY_OWNED(built, copy_module != NULL ? deepcopy_tables_build(copy_module, deepcopy) : NULL);
+
+		if (built == NULL) {
+			return NULL;
+		}
+
+		publish_if_first(&state->deepcopy_tables, built);
 	}
 
-	PY_OWNED(copy_module, PyImport_ImportModule("copy"));
-	PY_OWNED(built, copy_module != NULL ? deepcopy_tables_build(copy_module, deepcopy) : NULL);
-
-	if (built == NULL) {
-		return NULL;
-	}
-
-	publish_if_first(&state->deepcopy_tables, built);
-
-	return Py_NewRef(published(&state->deepcopy_tables));
+	return published(&state->deepcopy_tables);
 }
 
 PyObject * remembered(PyObject * const memo, PyObject * const value) {

@@ -11,8 +11,8 @@ PyObject * co_base_override(PyObject * self, PyObject * name);
 int copies_through_reduce(StructType * type);
 enum result pickle_cache_fill(struct salix_state * state);
 enum result copy_cache_fill(struct salix_state * state);
-PyObject * copy_cached(PyObject * self, enum copy_cached kind);
-PyObject * copy_module_of(PyObject * self);
+PyObject * copy_cached_build(enum copy_cached kind);
+PyObject * borrowed_copy_module(struct salix_state * state);
 PyObject * Struct_deepcopy(PyObject * self, PyObject * memo);
 PyObject * fresh_deepcopy(struct salix_state * state, PyObject * deepcopy, PyObject * value);
 PyObject * copy_reduction(PyObject * self, PyObject * copier);
@@ -21,7 +21,7 @@ PyObject * copy_dispatch_prologue(
 	enum copy_cached hook,
 	PyObject * argument,
 	bool dispatch_truthy,
-	PyObject * * copy_module,
+	PyObject * * imported,
 	PyObject * * copier
 );
 PyObject * copy_delegate(
