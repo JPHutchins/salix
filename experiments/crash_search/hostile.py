@@ -137,6 +137,8 @@ class Clock:
         self.names: dict[str, Any] = {}
         self.internal_errors: list[str] = []
         self.reused_memory: list[object] = []
+        self.ledgers: list[list[Any]] = []
+        self.dying: list[int] = []
 
     def begin_run(self, names: dict[str, Any], call_limit: int) -> None:
         self.calls_in_run = 0
@@ -144,6 +146,8 @@ class Clock:
         self.names = names
         self.internal_errors = []
         self.reused_memory = []
+        self.ledgers = []
+        self.dying = []
         self.begin_statement(None)
 
     def begin_statement(self, strike: Strike | None) -> None:
@@ -174,7 +178,7 @@ def reuse_freed_memory() -> object:
         (tuple(["reused"] * size), ["reused"] * size, {"reused": size}, float(size), Reused())
         for _ in range(3)
         for size in range(1, 21)
-    ]
+    ] + [bytes([127]) * size for size in (*range(1, 512, 16), *range(512, 4096, 64))]
 
 
 class Reused:
@@ -184,6 +188,14 @@ class Reused:
 def tick(*subject: Any) -> Any:
     CLOCK.advance(subject)
     return None
+
+
+def finalize(dying: Any) -> Any:
+    CLOCK.dying.append(id(dying))
+    try:
+        return tick()
+    finally:
+        CLOCK.dying.pop()
 
 
 def run_source(
@@ -304,9 +316,71 @@ def refill(instance: Any, value: Callable[[], object]) -> None:
 
 def reclass(instance: Any) -> None:
     for candidate in [*CLOCK.names.values()]:
-        if isinstance(candidate, type(salix.Struct)) and candidate is not type(instance):
+        if (
+            isinstance(candidate, type(salix.Struct))
+            and candidate is not type(instance)
+            and id(instance) not in CLOCK.dying
+        ):
             with contextlib.suppress(AttributeError, TypeError):
                 object.__setattr__(instance, "__class__", candidate)
+
+
+def every_struct_instance() -> tuple[Any, ...]:
+    return tuple(
+        candidate for candidate in gc.get_objects() if issubclass(type(candidate), salix.Struct)
+    )
+
+
+def strip_every_instance() -> None:
+    for instance in every_struct_instance():
+        strip(instance)
+
+
+def refill_every_instance(value: Callable[[], object]) -> None:
+    for instance in every_struct_instance():
+        refill(instance, value)
+
+
+def abandon(owner: Any) -> None:
+    successors = tuple(successors_of(owner))
+    for instance in every_struct_instance():
+        if type(instance) is owner and id(instance) not in CLOCK.dying:
+            for successor in successors:
+                with contextlib.suppress(AttributeError, TypeError):
+                    object.__setattr__(instance, "__class__", successor)
+    release(*(name for name, value in [*CLOCK.names.items()] if value is owner))
+
+
+def successors_of(owner: Any) -> Iterator[Any]:
+    for frozen in (True, False):
+        with contextlib.suppress(Exception):
+            yield VOCABULARY["Meta"](
+                owner.__name__,
+                owner.__bases__,
+                {
+                    "__annotations__": {name: int for name in own_slots(owner)},
+                    **{name: salix.field(default=3) for name in own_slots(owner)},
+                },
+                frozen=frozen,
+            )
+
+
+def own_slots(owner: Any) -> tuple[str, ...]:
+    return tuple(
+        name
+        for name, member in vars(owner).items()
+        if type(name) is str and type(member) is types.MemberDescriptorType
+    )
+
+
+def rewrite_ledgers(entry: Callable[[], object]) -> None:
+    for ledger in tuple(CLOCK.ledgers):
+        ledger[:] = [entry() for _ in ledger]
+
+
+def clear_ledgers() -> None:
+    for ledger in tuple(CLOCK.ledgers):
+        ledger.clear()
 
 
 def rebase(owner: Any, *added: Any) -> None:
@@ -420,6 +494,16 @@ class Table(Mapping[Any, Any]):
         return tick(self) or self.items_by_key.pop(key)
 
 
+class Ledger(Table):
+    def __init__(self, items: Mapping[Any, Any]) -> None:
+        super().__init__(items)
+        self.pairs = [*self.items_by_key.items()]
+        CLOCK.ledgers.append(self.pairs)
+
+    def items(self) -> Any:
+        return tick(self) or self.pairs
+
+
 class Space(dict[Any, Any]):
     def __getitem__(self, key: Any) -> Any:
         return tick(self) or dict.__getitem__(self, key)
@@ -459,6 +543,7 @@ VOCABULARY: Final[Mapping[str, Any]] = types.MappingProxyType(
             function.__name__: function
             for function in (
                 tick,
+                finalize,
                 bare,
                 fresh,
                 release,
@@ -467,6 +552,11 @@ VOCABULARY: Final[Mapping[str, Any]] = types.MappingProxyType(
                 refill,
                 reclass,
                 rebase,
+                strip_every_instance,
+                refill_every_instance,
+                abandon,
+                rewrite_ledgers,
+                clear_ledgers,
                 throw,
                 match_positionally,
                 Root,
@@ -476,6 +566,7 @@ VOCABULARY: Final[Mapping[str, Any]] = types.MappingProxyType(
                 Stream,
                 Sequence,
                 Table,
+                Ledger,
                 Space,
             )
         },

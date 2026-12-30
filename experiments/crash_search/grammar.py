@@ -217,7 +217,9 @@ def add_struct(dice: random.Random, world: World) -> tuple[World, Statement]:
         any(not field.required and not field.keyword_only for field in parent.fields),
         all_keyword_only,
     )
+    parent_first = dice.random() < 0.35
     bases = (
+        *((parent.name,) if parent_first else ()),
         *sorted(
             dice.sample(world.mixins, min(len(world.mixins), dice.choice((0, 1, 1, 1, 2)))),
             reverse=True,
@@ -226,7 +228,7 @@ def add_struct(dice: random.Random, world: World) -> tuple[World, Statement]:
         *chosen(dice, 0.05, ("dict", "list", "int", "tuple", "str")),
         *chosen(dice, 0.08, world.hostiles),
         *(f"{hostile}()" for hostile in chosen(dice, 0.03, world.hostiles)),
-        parent.name,
+        *(() if parent_first else (parent.name,)),
         *chosen(dice, 0.06, ("Generic[Variable]",)),
     )
     options = effective_options(
@@ -344,7 +346,7 @@ def without_super(hook: Hook) -> Hook:
 
 def hook_result(dice: random.Random, world: World, hook: Hook) -> str:
     return (
-        f"tick({', '.join(parameter.split('=')[0] for parameter in hook.parameters.split(', ') if not parameter.startswith(('**', 'dying')))})"
+        f"{'finalize' if hook.parameters == 'dying' else 'tick'}({', '.join(parameter.split('=')[0] for parameter in hook.parameters.split(', ') if not parameter.startswith('**'))})"
         f" or {expand_template(dice, world, dice.choice(hook.results), 2)}"
     )
 
@@ -495,7 +497,7 @@ def complete_mapping(dice: random.Random, world: World, struct: StructPlan, dept
 
 def from_mapping(dice: random.Random, world: World, depth: int) -> str:
     struct = dice.choice(world.structs)
-    return f"from_mapping({struct.name}, {dice.choice(('{}', 'Table({})', 'Space({})')).format(complete_mapping(dice, world, struct, depth))})"
+    return f"from_mapping({struct.name}, {dice.choice(('{}', 'Table({})', 'Ledger({})', 'Ledger({})', 'Space({})')).format(complete_mapping(dice, world, struct, depth))})"
 
 
 def keyworded(dice: random.Random, world: World, depth: int) -> str:
