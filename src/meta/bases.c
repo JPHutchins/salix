@@ -21,6 +21,16 @@ static struct definition any_base_defines(PyObject * bases, Py_ssize_t first, Py
 static struct options base_options(StructType const * base);
 static bool any_base_satisfies(PyObject * bases, bool (*carries)(PyTypeObject const *));
 
+bool every_base_is_a_class(PyObject * const bases) {
+	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(bases); i += 1) {
+		if (!PyType_Check(PyTuple_GET_ITEM(bases, i))) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
 StructType * find_struct_base(PyObject * const bases) {
 	StructType * widest = NULL;
 

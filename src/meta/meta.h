@@ -75,6 +75,7 @@ struct base_survey {
 	struct base_facts facts;
 };
 
+bool every_base_is_a_class(PyObject * bases);
 StructType * find_struct_base(PyObject * bases);
 StructType * find_behaviour_base(PyObject * bases);
 struct equality_source resolves_body_equality(PyObject * bases);

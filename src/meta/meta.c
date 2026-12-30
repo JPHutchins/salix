@@ -131,6 +131,16 @@ PyObject * StructMeta_new(
 		return NULL;
 	}
 
+	if (!every_base_is_a_class(bases)) {
+		PY_OWNED(built_without_them, PyType_Type.tp_new(metatype, args, keywords));
+
+		if (built_without_them != NULL) {
+			PyErr_SetString(PyExc_TypeError, "bases must be types");
+		}
+
+		return NULL;
+	}
+
 	StructType const * const base = find_struct_base(bases);
 
 	if (base == NULL) {

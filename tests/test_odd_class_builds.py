@@ -1,0 +1,30 @@
+import pytest
+from odd_class_builds import NO_CLASSES
+from platforms import (
+    WITHOUT_CORE_DUMPS,
+    printed_by_a_fresh_interpreter,
+    starts_a_subprocess,
+)
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("no_class", NO_CLASSES)
+def test_a_base_that_is_no_class_gets_the_refusal_of_python(no_class: str) -> None:
+    assert printed_by(f"print_whether_python_refuses_alike({no_class!r})") == "True True True"
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("metaclass_new", ("build_from_the_classes", "answer_with_a_number"))
+def test_a_base_that_is_no_class_is_refused_when_a_metaclass_drops_it(metaclass_new: str) -> None:
+    assert (
+        printed_by(f"print_the_refusals_when_a_metaclass_drops_the_odd_base(odd_class_builds.{metaclass_new})")
+        == "TypeError: bases must be types\nTypeError: bases must be types"
+    )
+
+
+def printed_by(call: str) -> str:
+    return printed_by_a_fresh_interpreter(
+        f"{WITHOUT_CORE_DUMPS}\nimport odd_class_builds\nodd_class_builds.{call}\n",
+        imports_test_helpers=True,
+        debugs_memory=True,
+    )
