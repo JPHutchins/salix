@@ -9,13 +9,26 @@ from collections.abc import Sequence
 
 SYS_PERF_EVENT_OPEN = 298
 HARDWARE, INSTRUCTIONS, ATTRIBUTE_SIZE = 0, 1, 128
-DISABLED, INHERIT, EXCLUDE_KERNEL, EXCLUDE_HYPERVISOR, ENABLE_ON_EXEC = 1 << 0, 1 << 1, 1 << 5, 1 << 6, 1 << 12
+DISABLED, INHERIT, EXCLUDE_KERNEL, EXCLUDE_HYPERVISOR, ENABLE_ON_EXEC = (
+    1 << 0,
+    1 << 1,
+    1 << 5,
+    1 << 6,
+    1 << 12,
+)
 
 
 def instructions(command: Sequence[str]) -> int:
     libc = ctypes.CDLL(None, use_errno=True)
     attribute = struct.pack(
-        "IIQQQQQ", HARDWARE, ATTRIBUTE_SIZE, INSTRUCTIONS, 0, 0, 0, DISABLED | INHERIT | EXCLUDE_KERNEL | EXCLUDE_HYPERVISOR | ENABLE_ON_EXEC
+        "IIQQQQQ",
+        HARDWARE,
+        ATTRIBUTE_SIZE,
+        INSTRUCTIONS,
+        0,
+        0,
+        0,
+        DISABLED | INHERIT | EXCLUDE_KERNEL | EXCLUDE_HYPERVISOR | ENABLE_ON_EXEC,
     ).ljust(ATTRIBUTE_SIZE, b"\0")
     counter = libc.syscall(SYS_PERF_EVENT_OPEN, attribute, 0, -1, -1, 0)
     if counter < 0:

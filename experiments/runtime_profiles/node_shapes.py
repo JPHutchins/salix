@@ -4,8 +4,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from counter import per_call
 from salix import Struct
+
+from counter import per_call
 
 
 class Token(NamedTuple):
@@ -61,18 +62,34 @@ class StructLocation(Struct):
     source: object
 
 
-def shapes(first: Token, last: Token, value: object) -> Mapping[str, Callable[[], object]]:
+def shapes(
+    first: Token, last: Token, value: object
+) -> Mapping[str, Callable[[], object]]:
     def field(make: Callable[..., object]) -> Callable[[], object]:
-        return lambda: make(alias=None, name=value, arguments=(), directives=(), selection_set=value, loc=value)
+        return lambda: make(
+            alias=None,
+            name=value,
+            arguments=(),
+            directives=(),
+            selection_set=value,
+            loc=value,
+        )
 
     return {
         "node, frozen dataclass, as today": field(FrozenField),
         "node, writable slotted dataclass": field(PlainField),
         "node, Struct": field(StructField),
         "location, as today": lambda: PlainLocation(first, last, value),
-        "location, Struct": lambda: StructLocation(first.start, last.end, first, last, value),
+        "location, Struct": lambda: StructLocation(
+            first.start, last.end, first, last, value
+        ),
     }
 
 
 if __name__ == "__main__":
-    print("\n".join(f"{per_call(call):8.0f}  {name}" for name, call in shapes(Token(1, 2), Token(3, 4), object()).items()))
+    print(
+        "\n".join(
+            f"{per_call(call):8.0f}  {name}"
+            for name, call in shapes(Token(1, 2), Token(3, 4), object()).items()
+        )
+    )

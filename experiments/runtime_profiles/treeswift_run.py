@@ -5,7 +5,7 @@ import importlib
 import random
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from counter import spent
@@ -20,7 +20,10 @@ def newick(leaves: int) -> str:
     parts = [f"L{leaf}{length()}" for leaf in range(leaves)]
     while len(parts) > 1:
         source.shuffle(parts)
-        parts = [f"({left},{right}){length()}" for left, right in zip(parts[::2], parts[1::2])] + parts[len(parts) // 2 * 2 :]
+        parts = [
+            f"({left},{right}){length()}"
+            for left, right in zip(parts[::2], parts[1::2], strict=False)
+        ] + parts[len(parts) // 2 * 2 :]
     return parts[0].rpartition(":")[0] + ";"
 
 
@@ -30,11 +33,14 @@ def step[T](name: str, work: Callable[[], T]) -> T:
     count = spent(lambda: results.append(work()))
     seconds = time.process_time() - began
     value = results[0] if isinstance(results[0], (int, float)) else ""
-    print(f"{name:24} {count / 1e6:10.1f} M {seconds:7.2f} s  {hashlib.sha256(repr(value).encode()).hexdigest()[:12]}", flush=True)
+    print(
+        f"{name:24} {count / 1e6:10.1f} M {seconds:7.2f} s  {hashlib.sha256(repr(value).encode()).hexdigest()[:12]}",
+        flush=True,
+    )
     return results[0]
 
 
-def walked(nodes: Callable[[], object]) -> int:
+def walked(nodes: Callable[[], Iterable[object]]) -> int:
     return sum(1 for _ in nodes())
 
 
@@ -57,7 +63,10 @@ def main(variant: str, leaves: int, folder: Path) -> None:
     step("diameter", tree.diameter)
     step("colless", tree.colless)
     step("ladderize", tree.ladderize)
-    step("mrca of all leaves", lambda: tree.mrca({f"L{leaf}" for leaf in range(leaves)}).num_children())
+    step(
+        "mrca of all leaves",
+        lambda: tree.mrca({f"L{leaf}" for leaf in range(leaves)}).num_children(),
+    )
 
 
 if __name__ == "__main__":

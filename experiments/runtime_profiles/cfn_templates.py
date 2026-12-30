@@ -5,7 +5,7 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-type Json = None | bool | int | str | list[Json] | dict[str, Json]
+type Json = bool | int | str | list[Json] | dict[str, Json] | None
 
 
 def match(field: str, value: str) -> Json:
@@ -26,18 +26,37 @@ def web_acl(index: int) -> Json:
             "Name": f"acl-{index}",
             "Scope": "REGIONAL",
             "DefaultAction": {"Allow": {}},
-            "VisibilityConfig": {"CloudWatchMetricsEnabled": True, "MetricName": f"acl{index}", "SampledRequestsEnabled": True},
+            "VisibilityConfig": {
+                "CloudWatchMetricsEnabled": True,
+                "MetricName": f"acl{index}",
+                "SampledRequestsEnabled": True,
+            },
             "Rules": [
                 {
                     "Name": f"rule-{rule}",
                     "Priority": rule,
                     "Action": {"Block": {}},
-                    "VisibilityConfig": {"CloudWatchMetricsEnabled": True, "MetricName": f"rule{rule}", "SampledRequestsEnabled": True},
+                    "VisibilityConfig": {
+                        "CloudWatchMetricsEnabled": True,
+                        "MetricName": f"rule{rule}",
+                        "SampledRequestsEnabled": True,
+                    },
                     "Statement": {
                         "AndStatement": {
                             "Statements": [
-                                {"NotStatement": {"Statement": match("host", f"host-{rule}")}},
-                                {"OrStatement": {"Statements": [match("user-agent", f"agent-{rule}"), match("referer", f"site-{rule}")]}},
+                                {
+                                    "NotStatement": {
+                                        "Statement": match("host", f"host-{rule}")
+                                    }
+                                },
+                                {
+                                    "OrStatement": {
+                                        "Statements": [
+                                            match("user-agent", f"agent-{rule}"),
+                                            match("referer", f"site-{rule}"),
+                                        ]
+                                    }
+                                },
                             ]
                         }
                     },
@@ -54,7 +73,13 @@ def role(index: int) -> Json:
         "Properties": {
             "AssumeRolePolicyDocument": {
                 "Version": "2012-10-17",
-                "Statement": [{"Effect": "Allow", "Principal": {"Service": ["lambda.amazonaws.com"]}, "Action": ["sts:AssumeRole"]}],
+                "Statement": [
+                    {
+                        "Effect": "Allow",
+                        "Principal": {"Service": ["lambda.amazonaws.com"]},
+                        "Action": ["sts:AssumeRole"],
+                    }
+                ],
             },
             "Policies": [
                 {
@@ -65,8 +90,16 @@ def role(index: int) -> Json:
                             {
                                 "Effect": "Allow",
                                 "Action": ["s3:GetObject", "s3:PutObject"],
-                                "Resource": [{"Fn::Sub": f"arn:${{AWS::Partition}}:s3:::data-{index}-{policy}/*"}],
-                                "Condition": {"StringEquals": {"aws:SourceAccount": {"Ref": "AWS::AccountId"}}},
+                                "Resource": [
+                                    {
+                                        "Fn::Sub": f"arn:${{AWS::Partition}}:s3:::data-{index}-{policy}/*"
+                                    }
+                                ],
+                                "Condition": {
+                                    "StringEquals": {
+                                        "aws:SourceAccount": {"Ref": "AWS::AccountId"}
+                                    }
+                                },
                             }
                         ],
                     },
@@ -88,8 +121,16 @@ def function(index: int) -> Json:
             "Timeout": 30,
             "Role": {"Fn::GetAtt": [f"Role{index // 6 * 6 + 1}", "Arn"]},
             "Code": {"S3Bucket": {"Ref": "CodeBucket"}, "S3Key": f"worker-{index}.zip"},
-            "Environment": {"Variables": {f"SETTING_{number}": {"Fn::Sub": f"${{AWS::Region}}-{number}"} for number in range(6)}},
-            "Tags": [{"Key": "Index", "Value": str(index)}, {"Key": "Stage", "Value": {"Ref": "Stage"}}],
+            "Environment": {
+                "Variables": {
+                    f"SETTING_{number}": {"Fn::Sub": f"${{AWS::Region}}-{number}"}
+                    for number in range(6)
+                }
+            },
+            "Tags": [
+                {"Key": "Index", "Value": str(index)},
+                {"Key": "Stage", "Value": {"Ref": "Stage"}},
+            ],
         },
     }
 
@@ -107,13 +148,24 @@ def task(index: int) -> Json:
             "ContainerDefinitions": [
                 {
                     "Name": f"container-{container}",
-                    "Image": {"Fn::Sub": f"${{AWS::AccountId}}.dkr.ecr.${{AWS::Region}}.amazonaws.com/image:{container}"},
+                    "Image": {
+                        "Fn::Sub": f"${{AWS::AccountId}}.dkr.ecr.${{AWS::Region}}.amazonaws.com/image:{container}"
+                    },
                     "Essential": True,
-                    "PortMappings": [{"ContainerPort": 8080 + container, "Protocol": "tcp"}],
-                    "Environment": [{"Name": f"NAME_{number}", "Value": f"value-{number}"} for number in range(4)],
+                    "PortMappings": [
+                        {"ContainerPort": 8080 + container, "Protocol": "tcp"}
+                    ],
+                    "Environment": [
+                        {"Name": f"NAME_{number}", "Value": f"value-{number}"}
+                        for number in range(4)
+                    ],
                     "LogConfiguration": {
                         "LogDriver": "awslogs",
-                        "Options": {"awslogs-group": f"group-{index}", "awslogs-region": {"Ref": "AWS::Region"}, "awslogs-stream-prefix": "ecs"},
+                        "Options": {
+                            "awslogs-group": f"group-{index}",
+                            "awslogs-region": {"Ref": "AWS::Region"},
+                            "awslogs-stream-prefix": "ecs",
+                        },
                     },
                 }
                 for container in range(2)
@@ -140,7 +192,12 @@ def alarm(index: int) -> Json:
                         "Metric": {
                             "Namespace": "AWS/Lambda",
                             "MetricName": "Errors",
-                            "Dimensions": [{"Name": "FunctionName", "Value": {"Ref": f"Function{index // 6 * 6 + 2}"}}],
+                            "Dimensions": [
+                                {
+                                    "Name": "FunctionName",
+                                    "Value": {"Ref": f"Function{index // 6 * 6 + 2}"},
+                                }
+                            ],
                         },
                     },
                 }
@@ -155,10 +212,20 @@ def bucket(index: int) -> Json:
         "Type": "AWS::S3::Bucket",
         "Properties": {
             "BucketName": {"Fn::Sub": f"my-bucket-{index}-${{AWS::Region}}"},
-            "Tags": [{"Key": "Index", "Value": str(index)}, {"Key": "App", "Value": "repro"}],
+            "Tags": [
+                {"Key": "Index", "Value": str(index)},
+                {"Key": "App", "Value": "repro"},
+            ],
             "LifecycleConfiguration": {
                 "Rules": [
-                    {"Id": "expire", "Status": "Enabled", "ExpirationInDays": 30, "Transitions": [{"StorageClass": "GLACIER", "TransitionInDays": 7}]}
+                    {
+                        "Id": "expire",
+                        "Status": "Enabled",
+                        "ExpirationInDays": 30,
+                        "Transitions": [
+                            {"StorageClass": "GLACIER", "TransitionInDays": 7}
+                        ],
+                    }
                 ]
             },
             "PublicAccessBlockConfiguration": {
@@ -184,13 +251,28 @@ KINDS: tuple[tuple[str, Callable[[int], Json]], ...] = (
 def nested(resources: int) -> Json:
     return {
         "AWSTemplateFormatVersion": "2010-09-09",
-        "Parameters": {"Stage": {"Type": "String", "Default": "dev", "AllowedValues": ["dev", "prod"]}, "CodeBucket": {"Type": "String"}},
-        "Resources": {f"{KINDS[index % len(KINDS)][0]}{index}": KINDS[index % len(KINDS)][1](index) for index in range(resources)},
+        "Parameters": {
+            "Stage": {
+                "Type": "String",
+                "Default": "dev",
+                "AllowedValues": ["dev", "prod"],
+            },
+            "CodeBucket": {"Type": "String"},
+        },
+        "Resources": {
+            f"{KINDS[index % len(KINDS)][0]}{index}": KINDS[index % len(KINDS)][1](
+                index
+            )
+            for index in range(resources)
+        },
     }
 
 
 def flat(resources: int) -> Json:
-    return {"AWSTemplateFormatVersion": "2010-09-09", "Resources": {f"Bucket{index}": bucket(index) for index in range(resources)}}
+    return {
+        "AWSTemplateFormatVersion": "2010-09-09",
+        "Resources": {f"Bucket{index}": bucket(index) for index in range(resources)},
+    }
 
 
 def conditional_bucket(index: int, conditions: int) -> Json:
@@ -198,9 +280,27 @@ def conditional_bucket(index: int, conditions: int) -> Json:
         "Type": "AWS::S3::Bucket",
         "Condition": f"Is{index % conditions}",
         "Properties": {
-            "BucketName": {"Fn::If": [f"Is{(index + 1) % conditions}", f"left-{index}", {"Ref": "AWS::NoValue"}]},
-            "Tags": [{"Fn::If": [f"Is{(index + 2) % conditions}", {"Key": "Side", "Value": "left"}, {"Key": "Side", "Value": "right"}]}],
-            "VersioningConfiguration": {"Status": {"Fn::If": [f"Is{(index + 3) % conditions}", "Enabled", "Suspended"]}},
+            "BucketName": {
+                "Fn::If": [
+                    f"Is{(index + 1) % conditions}",
+                    f"left-{index}",
+                    {"Ref": "AWS::NoValue"},
+                ]
+            },
+            "Tags": [
+                {
+                    "Fn::If": [
+                        f"Is{(index + 2) % conditions}",
+                        {"Key": "Side", "Value": "left"},
+                        {"Key": "Side", "Value": "right"},
+                    ]
+                }
+            ],
+            "VersioningConfiguration": {
+                "Status": {
+                    "Fn::If": [f"Is{(index + 3) % conditions}", "Enabled", "Suspended"]
+                }
+            },
         },
     }
 
@@ -208,14 +308,35 @@ def conditional_bucket(index: int, conditions: int) -> Json:
 def conditional(resources: int, conditions: int = 12) -> Json:
     return {
         "AWSTemplateFormatVersion": "2010-09-09",
-        "Parameters": {f"Choice{index}": {"Type": "String", "AllowedValues": ["a", "b", "c"], "Default": "a"} for index in range(4)},
+        "Parameters": {
+            f"Choice{index}": {
+                "Type": "String",
+                "AllowedValues": ["a", "b", "c"],
+                "Default": "a",
+            }
+            for index in range(4)
+        },
         "Conditions": {
-            f"Is{index}": {"Fn::Equals": [{"Ref": f"Choice{index % 4}"}, "abc"[index // 4]]}
+            f"Is{index}": {
+                "Fn::Equals": [{"Ref": f"Choice{index % 4}"}, "abc"[index // 4]]
+            }
             if index < conditions // 2
-            else {"Fn::Or": [{"Condition": f"Is{index - conditions // 2}"}, {"Fn::Not": [{"Condition": f"Is{(index + 1) % (conditions // 2)}"}]}]}
+            else {
+                "Fn::Or": [
+                    {"Condition": f"Is{index - conditions // 2}"},
+                    {
+                        "Fn::Not": [
+                            {"Condition": f"Is{(index + 1) % (conditions // 2)}"}
+                        ]
+                    },
+                ]
+            }
             for index in range(conditions)
         },
-        "Resources": {f"Bucket{index}": conditional_bucket(index, conditions) for index in range(resources)},
+        "Resources": {
+            f"Bucket{index}": conditional_bucket(index, conditions)
+            for index in range(resources)
+        },
     }
 
 

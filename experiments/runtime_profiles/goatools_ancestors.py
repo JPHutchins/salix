@@ -4,8 +4,9 @@ import statistics
 import sys
 import time
 
-from counter import spent
 from goatools.obo_parser import GODag
+
+from counter import spent
 
 
 def main(ontology: str) -> None:
@@ -17,8 +18,12 @@ def main(ontology: str) -> None:
     second = spent(lambda: [term.get_all_parents() for term in terms])
     sizes = [len(term.get_all_parents()) for term in terms]
     links = statistics.mean(len(term.parents) for term in terms)
-    print(f"{len(terms)} terms, {links:.2f} parents and {statistics.mean(sizes):.1f} ancestors on average, at most {max(sizes)}")
-    print(f"all terms once: {first / 1e9:.3f} G instructions, {seconds:.2f} s; each: {first / len(terms):.0f}; each again: {second / len(terms):.0f}")
+    print(
+        f"{len(terms)} terms, {links:.2f} parents and {statistics.mean(sizes):.1f} ancestors on average, at most {max(sizes)}"
+    )
+    print(
+        f"all terms once: {first / 1e9:.3f} G instructions, {seconds:.2f} s; each: {first / len(terms):.0f}; each again: {second / len(terms):.0f}"
+    )
 
 
 if __name__ == "__main__":
