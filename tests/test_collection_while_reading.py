@@ -173,6 +173,20 @@ def test_the_args_of_an_exception_end_before_a_field_that_a_collection_deleted(
 
 
 @starts_a_subprocess
+def test_a_collection_finds_no_unfinished_args_of_an_exception() -> None:
+    assert outcomes("exception_whose_unfinished_args_are_visible()") <= {
+        "(('a', 'b', 'c', 'd'), [])",
+        "(('a', 'b'), [])",
+    }
+
+
+@starts_a_subprocess
+@has_exception_groups
+def test_a_group_whose_first_field_a_collection_deleted_has_no_message() -> None:
+    assert outcomes("group_whose_first_field_is_deleted()") <= {"given", ""}
+
+
+@starts_a_subprocess
 @has_exception_groups
 @pytest.mark.parametrize("how", ["built", "mapped", "replaced"])
 def test_a_group_takes_all_or_none_of_a_list_that_a_collection_cleared(

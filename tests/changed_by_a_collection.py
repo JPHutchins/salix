@@ -153,6 +153,34 @@ def exception_whose_fields_are_deleted(how: str) -> Scenario:
     return Scenario(read[how], without(owner, "b"), lambda built: built.args)
 
 
+def exception_whose_unfinished_args_are_visible() -> Scenario:
+    given = [fresh(name) for name in "abcd"]
+    owner = struct_class("Many", (Exception, Struct), ["a", "b", "c", "d"])
+    delete = without(owner, "c")
+    unfinished: list[object] = []
+
+    def find_unfinished(phase: str, info: dict[str, int]) -> None:
+        unfinished.extend(
+            readable
+            for found in gc.get_objects()
+            if type(found) is tuple
+            for readable in [gc.get_referents(found)]
+            if len(readable) < len(found) and any(value is given[0] for value in readable)
+        )
+
+    def change() -> None:
+        delete()
+        gc.callbacks.append(find_unfinished)
+
+    def describe(built: BaseException) -> object:
+        if find_unfinished in gc.callbacks:
+            gc.callbacks.remove(find_unfinished)
+
+        return built.args, unfinished
+
+    return Scenario(lambda: owner(*given), change, describe)
+
+
 def group_whose_list_is_cleared(how: str) -> Scenario:
     owner = group_class()
     given = errors()
@@ -164,6 +192,21 @@ def group_whose_list_is_cleared(how: str) -> Scenario:
     }
 
     return Scenario(read[how], given.clear, lambda built: len(super(owner, built).exceptions))
+
+
+def group_whose_first_field_is_deleted() -> Scenario:
+    owner = struct_class(
+        "Group",
+        (sys.modules["builtins"].ExceptionGroup, Struct),
+        ["title", "exceptions", "extra"],
+        extra=CopiedInPython(),
+    )
+
+    return Scenario(
+        lambda: owner(title="given", exceptions=[ValueError(1)]),
+        without(owner, "title"),
+        lambda built: built.message,
+    )
 
 
 def group_whose_message_is_replaced() -> Scenario:
@@ -418,6 +461,14 @@ def errors() -> list[object]:
 
 def fresh(text: str) -> str:
     return "".join([text] * 2)[len(text) :]
+
+
+class CopiedInPython:
+    def __deepcopy__(self, memo: object) -> "CopiedInPython":
+        return CopiedInPython()
+
+    def __hash__(self) -> int:
+        raise TypeError
 
 
 class Listed(list[object]):
