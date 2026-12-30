@@ -412,7 +412,7 @@ enum result refuse_unplanned_class(
 		return RESULT_ERROR;
 	}
 
-	PyObject * const built_name = struct_class->heap_type.ht_name;
+	PY_OWNED(built_name, Py_XNewRef(struct_class->heap_type.ht_name));
 	int const same_name = (
 		built_name != NULL ? PyObject_RichCompareBool(built_name, name, Py_EQ) :
 		0

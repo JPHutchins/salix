@@ -22,6 +22,17 @@ def test_a_base_that_is_no_class_is_refused_when_a_metaclass_drops_it(metaclass_
     )
 
 
+@starts_a_subprocess
+@pytest.mark.parametrize(
+    ("odd_build", "answer"),
+    (
+        ("a_comparison_holds_the_name", "Renamed [True]"),
+    ),
+)
+def test_a_class_build_holds_what_user_code_drops(odd_build: str, answer: str) -> None:
+    assert printed_by(f"print_whether_{odd_build}()") == answer
+
+
 def printed_by(call: str) -> str:
     return printed_by_a_fresh_interpreter(
         f"{WITHOUT_CORE_DUMPS}\nimport odd_class_builds\nodd_class_builds.{call}\n",
