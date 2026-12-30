@@ -511,10 +511,12 @@ struct field_lookup named_field(StructType const * const type, PyObject * const 
 
 	return found;
 }
-enum result fill_defaults(
+
+[[gnu::always_inline]] static inline enum result fill_empty_slots(
 	StructType const * const type,
 	PyObject * const self,
-	bool const require_all
+	bool const require_all,
+	bool const shared
 ) {
 	StructType const * const type_of_self = struct_type_of(self);
 
@@ -554,10 +556,30 @@ enum result fill_defaults(
 			return RESULT_ERROR;
 		}
 
-		*slot = py_move(&value);
+		if (shared) {
+			locked_fill(self, slot, py_move(&value));
+		} else {
+			*slot = py_move(&value);
+		}
 	}
 
 	return RESULT_OK;
+}
+
+enum result fill_defaults(
+	StructType const * const type,
+	PyObject * const self,
+	bool const require_all
+) {
+	return fill_empty_slots(type, self, require_all, false);
+}
+
+enum result fill_defaults_of_shared(
+	StructType const * const type,
+	PyObject * const self,
+	bool const require_all
+) {
+	return fill_empty_slots(type, self, require_all, true);
 }
 
 #ifdef TESTING

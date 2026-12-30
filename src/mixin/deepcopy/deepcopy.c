@@ -229,19 +229,7 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 
 #if PY_VERSION_HEX >= 0x030B0000
 	if (type->struct_group_family) {
-		PyBaseExceptionGroupObject * const source_group = (PyBaseExceptionGroupObject *) self;
-
-		if (
-			carry_group_members(
-				type,
-				copy,
-				source_group->msg,
-				source_group->excs,
-				self,
-				deepcopy,
-				memo
-			) != RESULT_OK
-		) {
+		if (carry_group_members(type, copy, self, deepcopy, memo) != RESULT_OK) {
 			return memo_failure(memo, key);
 		}
 	}

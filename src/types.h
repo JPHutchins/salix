@@ -267,18 +267,55 @@ struct slot_pair {
 	PyObject * theirs;
 };
 
+static inline PyObject * locked_read(PyObject * const owner, PyObject * const * const place) {
+	PyObject * value;
+
+	STRUCT_BEGIN_CRITICAL_SECTION(owner);
+	value = Py_XNewRef(*place);
+	STRUCT_END_CRITICAL_SECTION();
+
+	return value;
+}
+
+static inline void locked_replace(
+	PyObject * const owner,
+	PyObject * * const place,
+	PyObject * const value
+) {
+	PyObject * replaced;
+
+	STRUCT_BEGIN_CRITICAL_SECTION(owner);
+	replaced = *place;
+	*place = value;
+	STRUCT_END_CRITICAL_SECTION();
+
+	Py_XDECREF(replaced);
+}
+
+static inline void locked_fill(
+	PyObject * const owner,
+	PyObject * * const place,
+	PyObject * const value
+) {
+	PyObject * unused = value;
+
+	STRUCT_BEGIN_CRITICAL_SECTION(owner);
+
+	if (*place == NULL) {
+		*place = py_move(&unused);
+	}
+
+	STRUCT_END_CRITICAL_SECTION();
+
+	Py_XDECREF(unused);
+}
+
 static inline PyObject * struct_slot_ref(
 	StructType const * const type,
 	PyObject * const self,
 	Py_ssize_t const index
 ) {
-	PyObject * value;
-
-	STRUCT_BEGIN_CRITICAL_SECTION(self);
-	value = Py_XNewRef(*struct_slot(type, self, index));
-	STRUCT_END_CRITICAL_SECTION();
-
-	return value;
+	return locked_read(self, struct_slot(type, self, index));
 }
 
 static inline struct slot_pair struct_differing_pair_ref_from(
@@ -330,20 +367,6 @@ static inline void struct_slots_ref_into(
 	STRUCT_END_CRITICAL_SECTION();
 }
 
-static inline void struct_slots_set_from(
-	StructType const * const type,
-	PyObject * const target,
-	PyObject * const values
-) {
-	for (Py_ssize_t i = 0; i < type->struct_field_count; ++i) {
-		PyObject * const value = PyTuple_GET_ITEM(values, i);
-
-		if (value != NULL) {
-			Py_XSETREF(*struct_slot(type, target, i), Py_NewRef(value));
-		}
-	}
-}
-
 static inline PyObject * struct_slots_by_name(
 	StructType const * const type,
 	PyObject * const self
@@ -376,14 +399,12 @@ static inline PyObject * struct_slots_by_name(
 	return by_name;
 }
 
-static inline void struct_slots_copy_into(
+[[gnu::always_inline]] static inline void struct_slots_copy_unlocked(
 	StructType const * const type,
 	PyObject * const source,
 	PyObject * const destination,
 	PyObject * * const dict
 ) {
-	STRUCT_BEGIN_CRITICAL_SECTION(source);
-
 	for (Py_ssize_t i = 0; i < type->struct_field_count; ++i) {
 		PyObject * const value = *struct_slot(type, source, i);
 		PyObject * * const destination_slot = struct_slot(type, destination, i);
@@ -408,13 +429,34 @@ static inline void struct_slots_copy_into(
 	if (dict_slot != NULL) {
 		*dict = Py_XNewRef(*dict_slot);
 	}
+}
 
+static inline void struct_slots_copy_into(
+	StructType const * const type,
+	PyObject * const source,
+	PyObject * const destination,
+	PyObject * * const dict
+) {
+	STRUCT_BEGIN_CRITICAL_SECTION(source);
+	struct_slots_copy_unlocked(type, source, destination, dict);
 	STRUCT_END_CRITICAL_SECTION();
 }
 
-static inline int struct_dict_copy_merged(
+static inline void struct_slots_copy_into_shared(
+	StructType const * const type,
+	PyObject * const source,
+	PyObject * const destination,
+	PyObject * * const dict
+) {
+	STRUCT_BEGIN_CRITICAL_SECTION2(source, destination);
+	struct_slots_copy_unlocked(type, source, destination, dict);
+	STRUCT_END_CRITICAL_SECTION2();
+}
+
+[[gnu::always_inline]] static inline int struct_dict_merged(
 	PyObject * const source_dict,
-	PyObject * const destination
+	PyObject * const destination,
+	bool const shared
 ) {
 	PyObject * const copied = dict_copy(source_dict);
 
@@ -424,16 +466,28 @@ static inline int struct_dict_copy_merged(
 
 	PyObject * * const own_slot = _PyObject_GetDictPtr(destination);
 
-	if (own_slot != NULL && *own_slot != NULL && PyDict_Update(copied, *own_slot) < 0) {
-		Py_DECREF(copied);
+	if (own_slot != NULL && *own_slot != NULL) {
+		PyObject * const own = shared ? locked_read(destination, own_slot) : *own_slot;
+		PY_OWNED(held, shared ? own : NULL);
 
-		return -1;
+		if (own != NULL && PyDict_Update(copied, own) < 0) {
+			Py_DECREF(copied);
+
+			return -1;
+		}
 	}
 
 	int const installed = PyObject_GenericSetDict(destination, copied, NULL);
 	Py_DECREF(copied);
 
 	return installed;
+}
+
+static inline int struct_dict_copy_merged(
+	PyObject * const source_dict,
+	PyObject * const destination
+) {
+	return struct_dict_merged(source_dict, destination, false);
 }
 
 enum { NO_DEFAULT = -1 };

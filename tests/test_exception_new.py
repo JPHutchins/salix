@@ -283,3 +283,41 @@ def test_a_value_from_new_can_change_the_exception_as_it_is_released(
 
     assert released == [(1, 2)]
     assert (error.x, error.y, error.args) == (*expected, expected)
+
+
+@pytest.mark.parametrize("through_init", [False, True])
+def test_a_default_that_sets_its_field_while_it_is_copied_gives_way_to_that_value(
+    through_init: bool,
+) -> None:
+    kept: list[Any] = []
+    late = object()
+
+    class SetsTheField:
+        def __deepcopy__(self, memo: dict[int, object]) -> object:
+            for made in kept:
+                made.x = late
+
+            return self
+
+    def __new__(
+        cls: type[BaseException], *arguments: object, **keywords: object
+    ) -> BaseException:
+        kept[:] = [ValueError.__new__(cls)]
+
+        return kept[0]
+
+    body = (
+        {"__init__": lambda self, *arguments, **keywords: None} if through_init else {}
+    )
+    cls = failure(
+        (ValueError, Struct), {"x": [SetsTheField()], "y": 2}, __new__=__new__, **body
+    )
+    before = sys.getrefcount(late)
+    errors = [cls() for _ in range(100)]
+
+    assert all(error.x is late for error in errors)
+
+    errors.clear()
+    kept.clear()
+
+    assert sys.getrefcount(late) == before

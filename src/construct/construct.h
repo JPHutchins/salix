@@ -38,6 +38,7 @@ enum result bind_keywords(
 enum result bind_over_new(
 	StructType const * type,
 	PyObject * self,
+	PyObject * carried,
 	PyObject * const * arguments,
 	Py_ssize_t positional_count,
 	PyObject * keyword_names
@@ -45,6 +46,7 @@ enum result bind_over_new(
 enum result bind_named(StructType const * type, PyObject * self, PyObject * name, PyObject * value);
 struct field_lookup named_field(StructType const * type, PyObject * name);
 enum result fill_defaults(StructType const * type, PyObject * self, bool require_all);
+enum result fill_defaults_of_shared(StructType const * type, PyObject * self, bool require_all);
 enum result refuse_a_builtin_init(StructType const * type, char const * operation);
 enum result run_post_init(StructType const * type, PyObject * self);
 PyObject * post_init_arguments_for(StructType const * type, PyObject * self);
@@ -105,14 +107,14 @@ PyObject * family_rebuilt_copy(
 enum result carry_group_members(
 	StructType * type,
 	PyObject * self,
-	PyObject * msg,
-	PyObject * excs,
 	PyObject * source,
 	PyObject * deepcopier,
 	PyObject * memo
 );
 
 #if PY_VERSION_HEX >= 0x030B0000
+PyObject * field_text(StructType const * type, PyObject * self, Py_ssize_t index);
+
 enum result group_members_from_fields(StructType * type, PyObject * self, PyObject * msg_fallback);
 
 enum result store_group_args(StructType * type, PyObject * self, bool from_fields);
