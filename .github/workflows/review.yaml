@@ -18,7 +18,7 @@ jobs:
       github.event.workflow_run.event == 'pull_request' &&
       (github.event.workflow_run.conclusion == 'success' ||
        github.event.workflow_run.conclusion == 'failure')
-    uses: JPHutchins/code-review/.github/workflows/review-reusable.yaml@7767d7e1de6cc4ac43bb534d460818d5e63c4f91 # v0.1.0-alpha.76
+    uses: JPHutchins/code-review/.github/workflows/review-reusable.yaml@ba685ce2d030acf70570a3a292efe3651c68cfcf # v0.1.0-alpha.77
     with:
       head_sha:      ${{ github.event.workflow_run.head_sha }}
       head_branch:   ${{ github.event.workflow_run.head_branch }}
