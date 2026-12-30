@@ -15,16 +15,22 @@ enum result refuse_dropped_fields(
 	if (
 		constructing == NULL ||
 		!struct_class->struct_own_init ||
-		struct_class->struct_field_count == 0
+		struct_parameter_count(struct_class) == 0
 	) {
 		return RESULT_OK;
 	}
 
 	PyErr_Format(
 		PyExc_TypeError,
-		"a struct with fields cannot leave its construction to %.200s.__init__: "
-		"it takes the constructor's arguments and the fields never receive them; "
-		"define __init__ in Python and set the fields with set_field",
+		struct_class->struct_field_count > 0 ? (
+			"a struct with fields cannot leave its construction to %.200s.__init__: "
+			"it takes the constructor's arguments and the fields never receive them; "
+			"define __init__ in Python and set the fields with set_field"
+		) : (
+			"a struct with an InitVar cannot leave its construction to %.200s.__init__: "
+			"it takes the constructor's arguments and __post_init__ never receives them; "
+			"define __init__ in Python"
+		),
 		constructing->tp_name
 	);
 

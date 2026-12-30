@@ -875,10 +875,11 @@ def test_a_double_underscore_init_var_is_refused() -> None:
             __hash__: InitVar[int] = 0
 
 
-def test_an_exception_struct_refuses_an_init_var() -> None:
+@pytest.mark.parametrize("exception", [Exception, OSError, ValueError])
+def test_an_exception_struct_refuses_an_init_var(exception: type[Exception]) -> None:
     with pytest.raises(TypeError, match="an exception struct cannot take InitVar 'code'"):
 
-        class Failure(Exception, Struct):
+        class Failure(exception, Struct):
             code: InitVar[int]
 
 
