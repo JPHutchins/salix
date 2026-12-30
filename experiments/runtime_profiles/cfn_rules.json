@@ -1,0 +1,13 @@
+{
+  "copy with changes: Context": "^Context\\.evolve ",
+  "copy with changes: Path": "^Path\\.(descend|evolve) ",
+  "copy with changes: Validator": "Validator\\.evolve ",
+  "copy with changes: FunctionFilter": "^FunctionFilter\\.evolve ",
+  "making classes at run time": "^create \\(cfnlint/jsonschema/validators\\.py|Validator\\.extend ",
+  "conditions, sympy": "\\((cfnlint/conditions|cfnlint/context/conditions|sympy)/",
+  "looking up schemas": "_search_schema |_get_subschemas_cache ",
+  "imports": "^_find_and_load ",
+  "startup before Python frames": "^$",
+  "reading the template": "\\(cfnlint/decode/",
+  "reading rules and schemas": "\\((cfnlint/schema/(manager|_schema|_patch)|json/|jsonpatch|jsonpointer|zipfile|cfnlint/rules/__init__)|_get_rules|get_rules|load_plugins|create_rules"
+}
