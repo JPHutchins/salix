@@ -71,6 +71,7 @@ PyObject * build_struct_class(
 	);
 
 	PyTypeObject * const handoff = winning_metatype(metatype, bases);
+	PY_OWNED(held_handoff, Py_NewRef((PyObject *) handoff));
 	PyObject * forwarded_keywords = NULL;
 	PY_MOVABLE(weakref_only, NULL);
 	PY_MOVABLE(chain, NULL);

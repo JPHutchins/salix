@@ -63,7 +63,7 @@ enum result restore_stripped(
 ) {
 	for (char const * const * const * table = tables; *table != NULL; table += 1) {
 		for (char const * const * name = *table; *name != NULL; name += 1) {
-			PyObject * const body_value = dict_get_string(original_namespace, *name);
+			PY_OWNED(body_value, Py_XNewRef(dict_get_string(original_namespace, *name)));
 
 			if (body_value == NULL) {
 				if (PyErr_Occurred()) {

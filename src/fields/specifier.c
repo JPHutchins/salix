@@ -32,6 +32,10 @@ PyObject * Struct_field_specifier(
 		return NULL;
 	}
 
+	if (keywords != NULL && !PyArg_ValidateKeywordArguments(keywords)) {
+		return NULL;
+	}
+
 	struct salix_state const * const state = (struct salix_state const *) PyModule_GetState(module);
 
 	if (state == NULL) {
