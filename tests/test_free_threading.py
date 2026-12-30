@@ -1,4 +1,5 @@
 import copy
+import gc
 import operator
 import sys
 import sysconfig
@@ -9,7 +10,11 @@ from itertools import islice
 
 import pytest
 from pairs import NAMED_WITH_USER_CODE, NAMED_WITHOUT_USER_CODE, LyingItems
-from platforms import printed_by_a_fresh_interpreter
+from platforms import (
+    WITHOUT_CORE_DUMPS,
+    printed_by_a_fresh_interpreter,
+    starts_a_subprocess,
+)
 
 from salix import (
     Struct,
@@ -952,3 +957,319 @@ def test_a_change_of_the_copy_module_is_seen_by_every_copy_that_starts_after_it(
         print(after == [["registered", "registered", True]] * len(threads))
         print(during - {{"Point(x=1)", "Point(x='changed')", "registered", "True", "False"}})
     """).splitlines() == ["True", "set()"]
+
+
+@starts_a_subprocess
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="CPython exports what makes an object immortal from 3.14")
+def test_only_the_copy_hooks_are_immortal_and_every_salix_module_copies_with_them() -> None:
+    assert printed_by_a_fresh_interpreter("""
+        import gc, sys, weakref
+
+        def immortal():
+            return sorted(name for name, method in vars(Mixin).items() if callable(method) and sys._is_immortal(method))
+
+        def copies(kind):
+            point = kind([1])
+            return [point.__copy__(), point.__deepcopy__({}), point.__replace__(x=[1])] == [point] * 3
+
+        import salix
+
+        Mixin = salix.Struct.__mro__[1]
+        first_module = weakref.ref(sys.modules['salix'])
+        print(immortal())
+
+        class First(salix.Struct):
+            x: list
+
+        for name in [name for name in sys.modules if name == 'salix' or name.startswith('salix.')]:
+            del sys.modules[name]
+        import salix
+
+        class Second(salix.Struct):
+            x: list
+
+        print(copies(First), copies(Second), salix.Struct.__mro__[1] is Mixin)
+        del First
+        gc.collect()
+        gc.collect()
+        print(first_module() is None, copies(Second), immortal())
+    """).splitlines() == [
+        "['__copy__', '__deepcopy__', '__replace__']",
+        "True True True",
+        "True True ['__copy__', '__deepcopy__', '__replace__']",
+    ]
+
+
+COPIES_THAT_CALL = """
+import copy
+import copyreg
+import gc
+import sys
+import weakref
+
+class Hook:
+    def __copy__(self):
+        during(self)
+        return self
+
+    def __deepcopy__(self, memo):
+        during(self)
+        return self
+
+class Field:
+    def __deepcopy__(self, memo):
+        during(memo)
+        return self
+
+def reduced(point):
+    during(point)
+    return "itself"
+
+def made(route):
+    class Point(salix.Struct, *([Hook] if route == "hook of a base" else [])):
+        value: object
+
+    if route == "copyreg":
+        copyreg.dispatch_table[Point] = reduced
+
+    return Point(Field())
+
+CALLS = {
+    "copy": lambda point: point.__copy__(),
+    "deepcopy": lambda point: point.__deepcopy__({}),
+}
+ROUTES = [
+    ("hook of a base", "copy"), ("copyreg", "copy"), ("hook of a base", "deepcopy"), ("copyreg", "deepcopy"), ("field", "deepcopy")
+]
+"""
+
+
+@starts_a_subprocess
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="an instance counts a reference on its class until 3.13")
+def test_a_copy_holds_its_class_without_counting_a_reference_on_it() -> None:
+    assert printed_by_a_fresh_interpreter("import salix\n" + COPIES_THAT_CALL + """
+def during(copied):
+    counted.append(sys.getrefcount(Point))
+
+for route, call in ROUTES:
+    point = made(route)
+    Point = type(point)
+    counted = []
+    during(point)
+    CALLS[call](point)
+    Point.__del__ = lambda self: None
+    CALLS[call](point)
+    print([count - counted[0] for count in counted])
+""").splitlines() == ["[0, 0, 1]"] * 5
+
+
+@starts_a_subprocess
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="an instance counts a reference on its class until 3.13")
+def test_a_copied_default_counts_a_reference_on_its_class_only_when_it_has_a_dictionary() -> None:
+    assert printed_by_a_fresh_interpreter("""
+import copy
+import sys
+import salix
+
+class WithADictionary:
+    pass
+
+class CountsWhenCompared:
+    def __hash__(self):
+        return hash(Point)
+
+    def __eq__(self, other):
+        counted.append(sys.getrefcount(Point))
+        return False
+
+for bases in [(salix.Struct,), (WithADictionary, salix.Struct)]:
+    class Point(*bases, frozen=False):
+        value: object
+
+    class Outer(salix.Struct):
+        held: object = Point(1)
+
+    counted = []
+    copy._deepcopy_dispatch[CountsWhenCompared()] = None
+    Point in copy._deepcopy_dispatch
+    comparisons_of_one_lookup = len(counted)
+    Outer()
+    _, while_it_was_routed, while_it_was_copied, *_ = counted[::comparisons_of_one_lookup]
+    print(while_it_was_routed - while_it_was_copied)
+    copy._deepcopy_dispatch.popitem()
+""").splitlines() == ["1", "0"]
+
+
+@starts_a_subprocess
+def test_nothing_shows_the_object_that_a_copy_holds_its_class_with() -> None:
+    assert printed_by_a_fresh_interpreter("import salix\n" + COPIES_THAT_CALL + """
+def during(copied):
+    seen = [*gc.get_objects(), *gc.get_referrers(Point)]
+    empty.append(sum(type(found) is Point and not hasattr(found, "value") for found in seen))
+
+for route, call in ROUTES:
+    point = made(route)
+    Point = type(point)
+    empty = []
+    CALLS[call](point)
+    print(empty)
+""").splitlines() == ["[0]"] * 5
+
+
+@starts_a_subprocess
+def test_a_finalizer_that_appears_during_a_copy_only_runs_for_real_instances() -> None:
+    assert printed_by_a_fresh_interpreter("import salix\n" + COPIES_THAT_CALL + """
+def during(copied):
+    Point.__del__ = lambda self: finalized.append(hasattr(self, "value"))
+
+def finalized_without_fields(route, call):
+    global Point, finalized
+    finalized = []
+    point = made(route)
+    Point = type(point)
+    survivors.append(weakref.ref(Point))
+    for _ in range(1000):
+        if hasattr(Point, "__del__"):
+            del Point.__del__
+        CALLS[call](point)
+    assert Point(1).value == 1
+    copyreg.dispatch_table.pop(Point, None)
+    del Point, point
+    return finalized.count(False), finalized.count(True) > 0
+
+survivors = []
+for route, call in ROUTES:
+    print(finalized_without_fields(route, call))
+gc.collect()
+gc.collect()
+print([survivor() for survivor in survivors])
+""").splitlines() == ["(0, True)"] * 5 + ["[None, None, None, None, None]"]
+
+
+class Mutable(Struct, frozen=False):
+    held: list[int]
+
+
+class DefaultsToMutable(Struct):
+    held: Mutable = Mutable([1])
+
+
+@pytest.mark.parametrize(
+    "copied",
+    (lambda mutable: mutable.__copy__(), lambda mutable: mutable.__deepcopy__({}), lambda mutable: DefaultsToMutable().held),
+)
+def test_the_collector_tracks_every_copy_that_is_returned(copied: Callable[[Struct], Struct]) -> None:
+    assert gc.is_tracked(copied(Mutable([1])))
+
+
+@starts_a_subprocess
+def test_threads_copy_instances_whose_class_is_collected_meanwhile() -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+import gc
+import sys
+import threading
+import time
+import weakref
+import salix
+
+def made(name):
+    return type(salix.Struct)("Point", (salix.Struct,), {{"__annotations__": {{"x": object, name: object}}, "__module__": "m"}}, frozen=False)
+
+class Field:
+    def __deepcopy__(self, memo):
+        time.sleep(0.005)
+        return "copied"
+
+def swap():
+    Current = made("y")
+    classes.append(weakref.ref(Current))
+    shared[0] = Current(Field(), [2])
+    successor = made("y")
+    classes.append(weakref.ref(successor))
+    time.sleep(0.002)
+    for found in gc.get_objects():
+        if type(found) is Current:
+            found.__class__ = successor
+    del Current, found
+    gc.collect()
+
+def copies():
+    while not done.is_set():
+        point = shared[0]
+        assert all(point.__copy__().y == [2] for _ in range(100))
+        assert point.__deepcopy__({{}}).x == "copied"
+
+def guarded():
+    try:
+        copies()
+    except BaseException as failure:
+        failures.append(repr(failure))
+
+shared, classes, failures, done = [None], [], [], threading.Event()
+swap()
+threads = [threading.Thread(target=guarded) for _ in range({THREADS})]
+for thread in threads:
+    thread.start()
+for _ in range(100):
+    swap()
+done.set()
+for thread in threads:
+    thread.join()
+shared[0] = None
+del threads, thread
+gc.collect()
+gc.collect()
+frees_classes_after_a_thread_has_started = sys.version_info >= (3, 14)
+print(failures[:3], frees_classes_after_a_thread_has_started and sum(found() is not None for found in classes))
+""") == ("[] 0" if sys.version_info >= (3, 14) else "[] False")
+
+
+@starts_a_subprocess
+def test_copies_of_two_salix_modules_hold_their_classes_after_one_is_freed() -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+import gc
+import sys
+import weakref
+
+def forget_salix():
+    for name in [name for name in sys.modules if name == "salix" or name.startswith("salix.")]:
+        del sys.modules[name]
+
+class Moves:
+    def __deepcopy__(self, memo):
+        for found in gc.get_objects():
+            if type(found) is abandoned():
+                object.__setattr__(found, "__class__", Successor)
+        gc.collect()
+        lived_on.append(abandoned() is not None)
+        return 1
+
+def abandons_its_class(Struct):
+    global abandoned, Successor
+    def made():
+        return type(Struct)("Point", (Struct,), {{"__annotations__": {{"x": object}}, "__module__": "m"}}, frozen=False)
+    Successor = made()
+    point = made()(Moves())
+    abandoned = weakref.ref(type(point))
+    copied = point.__deepcopy__({{}})
+    gc.collect()
+    print(lived_on.pop(), type(copied) is Successor, copied.x, abandoned())
+
+import salix
+lived_on = []
+first_module, First = weakref.ref(sys.modules["salix"]), salix.Struct
+forget_salix()
+del salix
+abandons_its_class(First)
+import salix
+Second = salix.Struct
+abandons_its_class(Second)
+abandons_its_class(First)
+del First, Successor
+gc.collect()
+gc.collect()
+print(first_module())
+forget_salix()
+del salix
+abandons_its_class(Second)
+""").splitlines() == ["True True 1 None"] * 3 + ["None", "True True 1 None"]

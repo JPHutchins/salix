@@ -84,8 +84,15 @@ struct options inherited_options(StructType const * behaviour, struct base_facts
 bool any_struct_base_is_mutable(PyObject * bases);
 enum { SETTLE_BINDING_COUNT = 7 };
 
+#if defined(Py_GIL_DISABLED) && PY_VERSION_HEX >= 0x030E0000 && PY_VERSION_HEX < 0x030F0000
+#	define SALIX_AVOIDS_THE_LOCK_OF_ATOMIC_TYPES
+#endif
+
 enum deepcopy_table {
 	DEEPCOPY_FUNCTION,
+#ifdef SALIX_AVOIDS_THE_LOCK_OF_ATOMIC_TYPES
+	DEEPCOPY_ATOMIC_TYPE_COUNT,
+#endif
 	DEEPCOPY_DISPATCH,
 	DEEPCOPY_ATOMIC_TYPES,
 	DEEPCOPY_ATOMIC_COPIER,

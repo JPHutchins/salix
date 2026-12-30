@@ -4,6 +4,7 @@ import gc
 import re
 import sys
 from collections.abc import Callable, Mapping
+from typing import Any
 
 import pytest
 from pairs import NAMED_WITH_USER_CODE, NAMED_WITHOUT_USER_CODE, LyingItems
@@ -395,3 +396,34 @@ def test_from_mapping_refuses_a_built_in_init_before_reading_the_values():
     assert reads == []
 
 
+@pytest.mark.parametrize(
+    ("arguments", "keywords", "refusal"),
+    [
+        ((), {}, "from_mapping expected 2 arguments, got 0"),
+        ((Point,), {}, "from_mapping expected 2 arguments, got 1"),
+        ((Point, {"x": 1}, 3), {}, "from_mapping expected 2 arguments, got 3"),
+        ((Point,), {"values": {"x": 1}}, "from_mapping() takes no keyword arguments"),
+        ((), {"cls": Point, "values": {"x": 1}}, "from_mapping() takes no keyword arguments"),
+        ((Point, {"x": 1}), {"x": 1}, "from_mapping() takes no keyword arguments"),
+        ((Point, {"x": 1}, 3), {"x": 1}, "from_mapping() takes no keyword arguments"),
+        (({"x": 1}, Point), {}, "from_mapping() expects a struct class, not dict"),
+    ],
+)
+def test_a_wrong_call_is_refused_in_the_same_words_as_ever(
+    arguments: tuple[object, ...], keywords: dict[str, object], refusal: str
+) -> None:
+    with pytest.raises(TypeError) as refused:
+        from_mapping(*arguments, **keywords)
+
+    assert str(refused.value) == refusal
+
+
+def test_a_keyword_that_is_no_string_is_refused_by_python() -> None:
+    not_a_name: dict[Any, object] = {1: 2}
+
+    with pytest.raises(TypeError, match=r"^keywords must be strings$"):
+        from_mapping(**not_a_name)
+
+
+def test_unpacked_arguments_and_empty_keywords_are_no_wrong_call() -> None:
+    assert from_mapping(*(Point, {"x": 1}), **{}) == Point(1)

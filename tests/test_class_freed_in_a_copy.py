@@ -54,6 +54,15 @@ print_whether_a_default_that_changes_twice_is_copied_as_its_first_class()
 
 
 @starts_a_subprocess
+@every_call
+def test_a_copy_keeps_the_class_that_any_comparison_in_a_table_abandons(call: str) -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+from abandoned_classes import print_whether_the_class_lived_through_every_comparison
+print_whether_the_class_lived_through_every_comparison({call!r})
+""", imports_test_helpers=True) == "True True False"
+
+
+@starts_a_subprocess
 @pytest.mark.skipif(sys.version_info >= (3, 12), reason="an allocation collects garbage until 3.11")
 @every_call
 def test_a_copy_keeps_the_class_that_a_collection_abandons(call: str) -> None:

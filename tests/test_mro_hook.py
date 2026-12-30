@@ -112,3 +112,73 @@ def test_a_class_whose_mro_raised_still_takes_attributes(base: type) -> None:
 def test_a_class_whose_mro_raised_has_no_signature() -> None:
     with pytest.raises(AttributeError, match="until its class has finished being created"):
         operator.attrgetter("__signature__")(class_whose_mro_raised(Struct))
+
+
+MIXIN = Struct.__mro__[1]
+
+
+@pytest.mark.parametrize(
+    "order",
+    (
+        lambda cls, hooked: [cls, Struct, MIXIN, hooked, object, MIXIN],
+        lambda cls, hooked: [cls, Struct, MIXIN, hooked, MIXIN, object],
+        lambda cls, hooked: [cls, Struct, object, MIXIN, hooked],
+    ),
+)
+def test_a_hook_that_mro_puts_in_an_odd_place_still_answers_for_copies(
+    order: collections.abc.Callable[[type, type], list[type]],
+) -> None:
+    answered = []
+
+    class Hooked:
+        __slots__ = ()
+
+        def __copy__(self) -> object:
+            answered.append("copy")
+            return self
+
+        def __deepcopy__(self, memo: dict[int, object]) -> object:
+            answered.append("deep copy")
+            return self
+
+    class Reordered(type(Struct)):
+        def mro(cls) -> list[type]:
+            return order(cls, Hooked) if Hooked in cls.__bases__ else super().mro()
+
+    class Inner(Struct, Hooked, metaclass=Reordered, frozen=False):
+        x: int
+
+    class Outer(Struct):
+        held: object = Inner(1)
+
+    instance = Inner(1)
+    default = Outer().held
+    answered.clear()
+
+    assert Inner.__mro__ == tuple(order(Inner, Hooked))
+    assert instance.__copy__() is instance
+    assert instance.__deepcopy__({}) is instance
+    assert Outer().held is default
+    assert answered == ["copy", "deep copy", "deep copy"]
+
+
+def test_a_default_is_deep_copied_without_the_copy_hook_that_mro_puts_last() -> None:
+    class Hooked:
+        __slots__ = ()
+
+        def __copy__(self) -> object:
+            return "copied"
+
+    class Reordered(type(Struct)):
+        def mro(cls) -> list[type]:
+            return [cls, Struct, object, MIXIN, Hooked] if Hooked in cls.__bases__ else super().mro()
+
+    class Inner(Struct, Hooked, metaclass=Reordered, frozen=False):
+        x: int
+
+    class Outer(Struct):
+        held: Inner = Inner(1)
+
+    assert Inner(1).__copy__() == "copied"
+    assert Outer().held.x == 1
+    assert Outer().held is not Outer().held

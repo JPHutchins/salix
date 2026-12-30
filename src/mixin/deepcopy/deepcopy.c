@@ -2,6 +2,7 @@
 
 #include "deepcopy.h"
 #include "../exception_state.h"
+#include "../hidden_instance.h"
 #include "../../construct/construct.h"
 #include "../../owned.h"
 #include "../../result.h"
@@ -44,7 +45,8 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 		return py_move(&seeded);
 	}
 
-	PY_OWNED(held_class, Py_NewRef((PyObject *) Py_TYPE(self)));
+	HIDDEN_INSTANCE(hidden, hidden_instance_of(Py_TYPE(self)));
+	PY_OWNED(held_class, hidden == NULL ? Py_NewRef((PyObject *) Py_TYPE(self)) : NULL);
 
 	if (!is_struct(self)) {
 		PY_MOVABLE(

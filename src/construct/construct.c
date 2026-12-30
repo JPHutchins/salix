@@ -470,13 +470,26 @@ static PyObject * unshared_items(PyObject * const items_result) {
 	);
 }
 
-PyObject * Struct_from_mapping(PyObject * const module, PyObject * const arguments) {
-	PyObject * struct_class = NULL;
-	PyObject * values = NULL;
+PyObject * Struct_from_mapping(
+	PyObject * const module,
+	PyObject * const * const arguments,
+	Py_ssize_t const count,
+	PyObject * const keyword_names
+) {
+	if (keyword_names != NULL && PyTuple_GET_SIZE(keyword_names) != 0) {
+		PyErr_SetString(PyExc_TypeError, "from_mapping() takes no keyword arguments");
 
-	if (!PyArg_UnpackTuple(arguments, "from_mapping", 2, 2, &struct_class, &values)) {
 		return NULL;
 	}
+
+	if (count != 2) {
+		PyErr_Format(PyExc_TypeError, "from_mapping expected 2 arguments, got %zd", count);
+
+		return NULL;
+	}
+
+	PyObject * const struct_class = arguments[0];
+	PyObject * const values = arguments[1];
 
 	if (!is_struct_class(struct_class)) {
 		PyErr_Format(

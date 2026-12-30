@@ -4,6 +4,7 @@ import weakref
 import pytest
 from platforms import (
     WITHOUT_CORE_DUMPS,
+    adds_to_copy_atomic_types_in_place,
     printed_by_a_fresh_interpreter,
     recurses_through_c_until_recursion_error,
     starts_a_subprocess,
@@ -790,3 +791,116 @@ class Outer(salix.Struct):
 deleted.clear()
 print(Outer().held.field is Held, deleted[:1])
 """) == "True [True]"
+
+
+ATOMIC_TYPES_THAT_CHANGE = """
+import copy
+import gc
+import sys
+import weakref
+import salix
+
+class Odd:
+    pass
+
+class Other:
+    pass
+
+def exchange(removed, added):
+    copy._atomic_types.discard(removed)
+    copy._atomic_types.add(added)
+
+def replace_the_set(change):
+    copy._atomic_types = change(set(copy._atomic_types))
+
+CHANGES = {
+    "add a type": lambda: copy._atomic_types.add(Other),
+    "remove an added type": lambda: copy._atomic_types.discard(Odd),
+    "remove a built-in type": lambda: copy._atomic_types.discard(range),
+    "remove int": lambda: copy._atomic_types.discard(int),
+    "exchange an added type": lambda: exchange(Odd, Other),
+    "exchange a built-in type": lambda: exchange(range, Other),
+    "keep one type": lambda: copy._atomic_types.intersection_update({range}),
+    "replace the set and add a type": lambda: replace_the_set(lambda types: types | {Other}),
+    "replace the set and remove a type": lambda: replace_the_set(lambda types: types - {range}),
+}
+VALUES = {"odd": Odd(), "other": Other(), "range": range(3), "int": 5, "str": "text"}
+
+def made(Struct):
+    class Holder(Struct, frozen=False):
+        value: object
+
+    return Holder
+
+def kept(Holder):
+    def keeps(copied):
+        return [name for name, value in VALUES.items() if copied(value) is value]
+
+    by_deepcopy = keeps(lambda value: Holder(value).__deepcopy__({}).value)
+    by_default = keeps(lambda value: type(salix.Struct)(
+        "Outer", (salix.Struct,), {"__annotations__": {"held": object}, "held": Holder(value), "__module__": "m"}
+    )().held.value)
+
+    return " ".join(by_deepcopy) if by_deepcopy == by_default else (by_deepcopy, by_default)
+
+copy._atomic_types.add(Odd)
+copy._deepcopy_dispatch.update(dict.fromkeys((int, str), lambda value, memo: [value]))
+"""
+
+EVERY_VALUE_IS_ATOMIC = "odd range int str"
+KEPT_AFTER = {
+    "add a type": "odd other range int str",
+    "remove an added type": "range int str",
+    "remove a built-in type": "odd int str",
+    "remove int": "odd range str",
+    "exchange an added type": "other range int str",
+    "exchange a built-in type": "odd other int str",
+    "keep one type": "range",
+    "replace the set and add a type": "odd other range int str",
+}
+
+
+@adds_to_copy_atomic_types_in_place
+@starts_a_subprocess
+@pytest.mark.parametrize(
+    ("change", "expected"), [*KEPT_AFTER.items(), ("replace the set and remove a type", EVERY_VALUE_IS_ATOMIC)]
+)
+def test_a_deepcopy_sees_a_change_of_the_atomic_types_after_the_first(change: str, expected: str) -> None:
+    assert printed_by_a_fresh_interpreter(f"""{ATOMIC_TYPES_THAT_CHANGE}
+Holder = made(salix.Struct)
+print(kept(Holder))
+CHANGES[{change!r}]()
+print(kept(Holder))
+""") == f"{EVERY_VALUE_IS_ATOMIC}\n{expected}"
+
+
+@adds_to_copy_atomic_types_in_place
+@starts_a_subprocess
+@pytest.mark.parametrize(
+    ("change", "expected"), [*KEPT_AFTER.items(), ("replace the set and remove a type", "odd int str")]
+)
+def test_the_first_deepcopy_sees_a_change_of_the_atomic_types_before_it(change: str, expected: str) -> None:
+    assert printed_by_a_fresh_interpreter(f"""{ATOMIC_TYPES_THAT_CHANGE}
+CHANGES[{change!r}]()
+print(kept(made(salix.Struct)))
+""") == expected
+
+
+@adds_to_copy_atomic_types_in_place
+@starts_a_subprocess
+def test_each_salix_module_looks_at_the_atomic_types_itself() -> None:
+    assert printed_by_a_fresh_interpreter(f"""{ATOMIC_TYPES_THAT_CHANGE}
+First = made(salix.Struct)
+print(kept(First))
+first_module = weakref.ref(sys.modules["salix"])
+for name in [name for name in sys.modules if name == "salix" or name.startswith("salix.")]:
+    del sys.modules[name]
+exchange(int, Other)
+import salix
+Second = made(salix.Struct)
+print(kept(Second))
+del First
+gc.collect()
+gc.collect()
+print(first_module() is None, kept(Second))
+""").splitlines() == [EVERY_VALUE_IS_ATOMIC, "odd other range str", "True odd other range str"]

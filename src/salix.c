@@ -26,6 +26,7 @@
 #include "types.h"
 
 static int struct_exec(PyObject * module);
+static enum result stop_counting_references_to_the_copy_hooks(void);
 static enum result add_struct_base(PyObject * module);
 static enum result add_frozen_instance_error(PyObject * module, struct salix_state * state);
 static PyObject * create_struct_base(PyObject * module);
@@ -58,8 +59,8 @@ static PyMethodDef struct_functions[] = {
 	},
 	{
 		.ml_name = "from_mapping",
-		.ml_meth = Struct_from_mapping,
-		.ml_flags = METH_VARARGS,
+		.ml_meth = (PyCFunction)(void (*)(void)) Struct_from_mapping,
+		.ml_flags = METH_FASTCALL | METH_KEYWORDS,
 		.ml_doc = "from_mapping(cls, values) -- construct a struct from a mapping of field values.",
 	},
 	{
@@ -254,6 +255,7 @@ static int struct_exec(PyObject * const module) {
 
 	if (
 		state == NULL ||
+		stop_counting_references_to_the_copy_hooks() != RESULT_OK ||
 		settle_cache_fill(state) != RESULT_OK ||
 		pickle_cache_fill(state) != RESULT_OK ||
 		copy_cache_fill(state) != RESULT_OK ||
@@ -277,6 +279,31 @@ static int struct_exec(PyObject * const module) {
 
 	return add_struct_base(module);
 }
+
+#if defined(Py_GIL_DISABLED) && PY_VERSION_HEX >= 0x030E0000
+PyAPI_FUNC(void) _Py_SetImmortal(PyObject *);
+
+static enum result stop_counting_references_to_the_copy_hooks(void) {
+	static char const * const names[] = {"__copy__", "__deepcopy__", "__replace__"};
+	PY_OWNED(mixin_dict, struct_type_dict(&StructMixin_Type));
+
+	for (size_t i = 0; i < sizeof names / sizeof names[0]; i += 1) {
+		PyObject * const hook = dict_get_string(mixin_dict, names[i]);
+
+		if (hook == NULL) {
+			return RESULT_ERROR;
+		}
+
+		_Py_SetImmortal(hook);
+	}
+
+	return RESULT_OK;
+}
+#else
+static enum result stop_counting_references_to_the_copy_hooks(void) {
+	return RESULT_OK;
+}
+#endif
 
 static PyTypeObject FrozenInstanceError_Type = {
 	PyVarObject_HEAD_INIT(NULL, 0)
