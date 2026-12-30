@@ -2,6 +2,7 @@
 
 #include "mixin.h"
 #include "exception_state.h"
+#include "mro.h"
 #include "../construct/construct.h"
 #include "../owned.h"
 #include "../result.h"
@@ -9,7 +10,12 @@
 
 PyObject * co_base_override(PyObject * const self, PyObject * const name) {
 	PyTypeObject * const cls = Py_TYPE(self);
-	PY_OWNED(mro, Py_NewRef(cls->tp_mro));
+
+	if (only_object_follows_the_mixin(cls)) {
+		return NULL;
+	}
+
+	PY_OWNED(mro, mro_ref(cls));
 	Py_ssize_t mixin = 0;
 
 	while (

@@ -1,6 +1,7 @@
 #include <Python.h>
 
 #include "deepcopy.h"
+#include "../mro.h"
 #include "../../owned.h"
 #include "../../types.h"
 
@@ -152,14 +153,14 @@ static PyObject * set_of_identities(PyObject * const tables, PyObject * const va
 	return PySet_New(elements);
 }
 
-static bool only_the_mixin_can_have(PyTypeObject * cls, PyObject * mro, PyObject * name);
+static bool only_the_mixin_can_have(PyTypeObject * cls, PyObject * name);
 
 static int hook_defined_outside_the_mixin(PyTypeObject * const cls, PyObject * const hook_name) {
-	PY_OWNED(mro, Py_NewRef(cls->tp_mro));
-
-	if (only_the_mixin_can_have(cls, mro, hook_name)) {
+	if (only_the_mixin_can_have(cls, hook_name)) {
 		return 0;
 	}
+
+	PY_OWNED(mro, mro_ref(cls));
 
 	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); i += 1) {
 		PyTypeObject * const entry = (PyTypeObject *) PyTuple_GET_ITEM(mro, i);
@@ -179,17 +180,14 @@ static int hook_defined_outside_the_mixin(PyTypeObject * const cls, PyObject * c
 	return 0;
 }
 
-static bool only_the_mixin_can_have(
-	PyTypeObject * const cls,
-	PyObject * const mro,
-	PyObject * const name
-) {
-	Py_ssize_t const before_object = PyTuple_GET_SIZE(mro) - 2;
+static bool only_the_mixin_can_have(PyTypeObject * const cls, PyObject * const name) {
+	if (!only_object_follows_the_mixin(cls)) {
+		return false;
+	}
+
 	PY_OWNED(found, type_lookup_ref(cls, name));
 
 	return (
-		before_object >= 0 &&
-		PyTuple_GET_ITEM(mro, before_object) == (PyObject *) &StructMixin_Type &&
 		found != NULL &&
 		Py_IS_TYPE(found, &PyMethodDescr_Type) &&
 		PyDescr_TYPE(found) == &StructMixin_Type &&
