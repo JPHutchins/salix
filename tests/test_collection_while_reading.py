@@ -221,6 +221,15 @@ def test_an_instance_dict_changed_by_a_collection_is_copied_whole(how: str, chan
 
 
 @starts_a_subprocess
+@pytest.mark.parametrize("how", ["copy", "deepcopy"])
+def test_a_reduction_changed_by_a_collection_is_read_whole(how: str) -> None:
+    assert outcomes(f"list_returned_by_reduce({how!r})") <= {
+        "[1, 2]",
+        "TypeError: _reconstruct() missing 2 required positional arguments: 'func' and 'args'",
+    }
+
+
+@starts_a_subprocess
 @pytest.mark.parametrize("change", ["clear", "grow"])
 def test_a_default_dict_changed_by_a_collection_is_copied_whole(change: str) -> None:
     assert outcomes(f"default_dict_that_changes({change!r})") <= {"(30, 30)", "(0, 0)", "(5030, 5030)"}

@@ -1,4 +1,5 @@
 import copy
+import copyreg
 import gc
 import sys
 from collections import OrderedDict  # noqa: F401
@@ -237,6 +238,18 @@ def instance_whose_dict_changes(how: str, change: str) -> Scenario:
             str(len(GROWN.keys() & vars(built))),
         ],
     )
+
+
+def list_returned_by_reduce(how: str) -> Scenario:
+    reduced = [copyreg.__newobj__, (Listed,), None, iter([1, 2])]
+
+    source = struct_class("Reduced", (Struct,), ["a"], __reduce_ex__=lambda self, protocol: reduced)(1)
+    read: dict[str, Callable[[], object]] = {
+        "copy": lambda: copy.copy(source),
+        "deepcopy": lambda: copy.deepcopy(source),
+    }
+
+    return Scenario(read[how], reduced.clear, str)
 
 
 def default_dict_that_changes(change: str) -> Scenario:
