@@ -8,23 +8,32 @@
 
 static PyTypeObject * native_init_type(PyTypeObject * type);
 
-enum result refuse_dropped_fields(
+bool init_drops_parameters(
 	StructType const * const struct_class,
 	PyTypeObject const * const constructing
 ) {
-	if (
-		constructing == NULL ||
-		!struct_class->struct_own_init ||
-		struct_class->struct_field_count == 0
-	) {
-		return RESULT_OK;
-	}
+	return (
+		constructing != NULL &&
+		struct_class->struct_own_init &&
+		struct_parameter_count(struct_class) > 0
+	);
+}
 
+enum result dropped_parameters_error(
+	StructType const * const struct_class,
+	PyTypeObject const * const constructing
+) {
 	PyErr_Format(
 		PyExc_TypeError,
-		"a struct with fields cannot leave its construction to %.200s.__init__: "
-		"it takes the constructor's arguments and the fields never receive them; "
-		"define __init__ in Python and set the fields with set_field",
+		struct_class->struct_field_count > 0 ? (
+			"a struct with fields cannot leave its construction to %.200s.__init__: "
+			"it takes the constructor's arguments and the fields never receive them; "
+			"define __init__ in Python and set the fields with set_field"
+		) : (
+			"a struct with an InitVar cannot leave its construction to %.200s.__init__: "
+			"it takes the constructor's arguments and __post_init__ never receives them; "
+			"define __init__ in Python"
+		),
 		constructing->tp_name
 	);
 

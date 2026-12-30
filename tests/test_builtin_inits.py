@@ -8,6 +8,7 @@ import sys
 import types
 from collections import OrderedDict, defaultdict, deque
 from collections.abc import Callable
+from dataclasses import InitVar
 from typing import ClassVar
 
 import pytest
@@ -65,6 +66,94 @@ def test_a_field_on_a_built_in_type_is_refused(built_in: type, struct_first: boo
             x: int = 0
 
     assert [str(required.value), str(defaulted.value)] == [refusal_naming(NAMES[built_in])] * 2
+
+
+def init_var_refusal_naming(name: str) -> str:
+    return (
+        f"a struct with an InitVar cannot leave its construction to {name}.__init__: "
+        "it takes the constructor's arguments and __post_init__ never receives them; "
+        "define __init__ in Python"
+    )
+
+
+@BOTH_ORDERS
+@EACH_BUILT_IN
+def test_an_init_var_on_a_built_in_type_is_refused(built_in: type, struct_first: bool) -> None:
+    class Seeded(Struct):
+        seed: InitVar[int]
+
+    with pytest.raises(TypeError) as required:
+
+        class Required(*ordered(built_in, struct_first)):
+            seed: InitVar[int]
+
+    with pytest.raises(TypeError) as defaulted:
+
+        class Defaulted(*ordered(built_in, struct_first)):
+            seed: InitVar[int] = 0
+
+    with pytest.raises(TypeError) as inherited:
+
+        class Inherited(*((Seeded, built_in) if struct_first else (built_in, Seeded))):
+            pass
+
+    assert [str(refused.value) for refused in (required, defaulted, inherited)] == [
+        init_var_refusal_naming(NAMES[built_in])
+    ] * 3
+
+
+@EACH_BUILT_IN
+def test_a_field_beside_an_init_var_names_the_fields(built_in: type) -> None:
+    with pytest.raises(TypeError) as refused:
+
+        class Both(built_in, Struct):
+            seed: InitVar[int]
+            x: int
+
+    assert str(refused.value) == refusal_naming(NAMES[built_in])
+
+
+@EACH_BUILT_IN
+def test_a_class_var_alone_leaves_the_built_in_type_to_fill_the_struct(built_in: type) -> None:
+    class Limited(built_in, Struct):
+        limit: ClassVar[int] = 3
+
+    assert built_in.__eq__(Limited(*ARGUMENTS[built_in]), built_in(*ARGUMENTS[built_in])) is True
+
+
+@BOTH_ORDERS
+@EACH_BUILT_IN
+def test_an_init_or_new_of_its_own_receives_the_init_var(built_in: type, struct_first: bool) -> None:
+    received: list[object] = []
+
+    class OwnInit(*ordered(built_in, struct_first)):
+        seed: InitVar[int]
+
+        def __init__(self, seed: int) -> None:
+            received.append(seed)
+
+    class OwnNew(*ordered(built_in, struct_first)):
+        seed: InitVar[object]
+
+        def __new__(cls, *seed: object) -> object:
+            received.append(seed)
+
+            return super().__new__(cls, *seed)
+
+    OwnInit(3)
+    OwnNew(*ARGUMENTS[built_in])
+
+    assert received == [3, ARGUMENTS[built_in]]
+
+
+def test_an_init_var_beside_a_borrowed_exception_init_is_refused() -> None:
+    with pytest.raises(TypeError) as refused:
+
+        class Borrowing(Struct):
+            seed: InitVar[int]
+            __init__ = OSError.__init__
+
+    assert str(refused.value) == init_var_refusal_naming("OSError")
 
 
 @BOTH_ORDERS

@@ -300,6 +300,17 @@ def test_restoring_the_object_init_leaves_errno_unset() -> None:
     assert Restored(2, "missing").errno is None
 
 
+def test_a_python_init_behind_a_value_error_leaves_the_field_to_the_struct() -> None:
+    class AppError(Exception):
+        def __init__(self, *args: object) -> None:
+            super().__init__(*args)
+
+    class NotFound(ValueError, AppError, Struct):
+        key: str
+
+    assert NotFound("a").key == "a"
+
+
 def test_the_exception_contract_reads_the_c_level_args():
     """str()/repr()/pickle all read the C-level args member without a NULL
     check; the field constructor must initialize it from the positionals."""

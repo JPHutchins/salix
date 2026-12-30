@@ -49,6 +49,7 @@ BUILD: Final = BuildConfig(
         "src/meta/create/handoff.c",
         "src/meta/install/install.c",
         "src/meta/install/init_owner.c",
+        "src/meta/install/deprecated_new.c",
         "src/meta/settle/settle.c",
         "src/meta/settle/mro.c",
         "src/meta/settle/comparison.c",
