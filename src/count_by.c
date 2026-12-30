@@ -62,7 +62,7 @@ static PyObject * count_by(PyObject * const key, PyObject * const items) {
 }
 
 static PyObject * count_all(PyObject * const key, PyObject * const items) {
-	PY_OWNED(held_key, Py_NewRef(key));
+	PY_OWNED(held_key, function_ref_for_query(key));
 	PY_OWNED(held_items, Py_NewRef(items));
 	PY_MOVABLE(counts, PyDict_New());
 	PY_OWNED(one, PyLong_FromLong(1));

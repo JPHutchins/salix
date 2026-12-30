@@ -65,7 +65,7 @@ static PyObject * preorder(PyObject * const children, PyObject * const root) {
 		return NULL;
 	}
 
-	walk->children = Py_NewRef(children);
+	walk->children = function_ref_for_query(children);
 	walk->root = Py_NewRef(root);
 	walk->latest = NULL;
 	walk->levels = NULL;
