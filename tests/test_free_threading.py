@@ -9,7 +9,7 @@ from itertools import islice
 
 import pytest
 from pairs import NAMED_WITH_USER_CODE, NAMED_WITHOUT_USER_CODE, LyingItems
-from platforms import printed_by_a_fresh_interpreter
+from platforms import printed_by_a_fresh_interpreter, starts_a_subprocess
 
 from salix import (
     Struct,
@@ -952,3 +952,44 @@ def test_a_change_of_the_copy_module_is_seen_by_every_copy_that_starts_after_it(
         print(after == [["registered", "registered", True]] * len(threads))
         print(during - {{"Point(x=1)", "Point(x='changed')", "registered", "True", "False"}})
     """).splitlines() == ["True", "set()"]
+
+
+@starts_a_subprocess
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="CPython exports what makes an object immortal from 3.14")
+def test_only_the_copy_hooks_are_immortal_and_every_salix_module_copies_with_them() -> None:
+    assert printed_by_a_fresh_interpreter("""
+        import gc, sys, weakref
+
+        def immortal():
+            return sorted(name for name, method in vars(Mixin).items() if callable(method) and sys._is_immortal(method))
+
+        def copies(kind):
+            point = kind([1])
+            return [point.__copy__(), point.__deepcopy__({}), point.__replace__(x=[1])] == [point] * 3
+
+        import salix
+
+        Mixin = salix.Struct.__mro__[1]
+        first_module = weakref.ref(sys.modules['salix'])
+        print(immortal())
+
+        class First(salix.Struct):
+            x: list
+
+        for name in [name for name in sys.modules if name == 'salix' or name.startswith('salix.')]:
+            del sys.modules[name]
+        import salix
+
+        class Second(salix.Struct):
+            x: list
+
+        print(copies(First), copies(Second), salix.Struct.__mro__[1] is Mixin)
+        del First
+        gc.collect()
+        gc.collect()
+        print(first_module() is None, copies(Second), immortal())
+    """).splitlines() == [
+        "['__copy__', '__deepcopy__', '__replace__']",
+        "True True True",
+        "True True ['__copy__', '__deepcopy__', '__replace__']",
+    ]
