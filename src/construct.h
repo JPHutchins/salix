@@ -32,7 +32,12 @@ PyObject * Struct_replace_function(
 
 PyObject * Struct_set_field(PyObject * module, PyObject * arguments);
 
-PyObject * Struct_from_mapping(PyObject * module, PyObject * arguments);
+PyObject * Struct_from_mapping(
+	PyObject * module,
+	PyObject * const * arguments,
+	Py_ssize_t count,
+	PyObject * keyword_names
+);
 
 struct salix_state;
 
