@@ -68,8 +68,8 @@ def answer_with_a_number(*given: object) -> object:
     return 42
 
 
-def print_the_refusal_of_a_field_that_a_number_names() -> None:
-    print(refusal_of(type(Struct), (Struct,), {5: field()}))
+def print_the_refusal_of_a_field_under(key: object) -> None:
+    print(refusal_of(type(Struct), (Struct,), {key: field()}))
 
 
 def print_whether_a_comparison_holds_the_name() -> None:
@@ -175,6 +175,11 @@ def print_whether_a_build_holds_a_method_that_its_namespace_drops() -> None:
     parent = type(Struct).__new__(DropsTheMethod, "Parent", (Struct,), {})
     replace_the_method()
     print(repr(type(Struct)("Built", (parent,), namespace)()))
+
+
+class TextWithoutRepresentation(str):
+    def __repr__(self) -> str:
+        raise RuntimeError
 
 
 class ActsWhenCompared:

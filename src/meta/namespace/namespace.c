@@ -499,7 +499,11 @@ static enum result unwrap_field_specifiers(
 		if (annotated == 0) {
 			PyErr_Format(
 				PyExc_TypeError,
-				"'%U' is bound to field(), so it needs an annotation that makes it a field",
+				(
+					PyUnicode_Check(name) ?
+					"'%U' is bound to field(), so it needs an annotation that makes it a field" :
+					"%R is bound to field(), so it needs an annotation that makes it a field"
+				),
 				name
 			);
 

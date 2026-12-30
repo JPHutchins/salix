@@ -37,6 +37,18 @@ def test_a_class_build_holds_what_user_code_drops(odd_build: str, answer: str) -
     assert printed_by(f"print_whether_{odd_build}()") == answer
 
 
+@starts_a_subprocess
+@pytest.mark.parametrize(
+    ("key", "shown"),
+    (("5", "5"), ("odd_class_builds.TextWithoutRepresentation('x')", "'x'")),
+)
+def test_a_field_without_an_annotation_is_refused_under_any_key(key: str, shown: str) -> None:
+    assert (
+        printed_by(f"print_the_refusal_of_a_field_under({key})")
+        == f"TypeError: {shown} is bound to field(), so it needs an annotation that makes it a field"
+    )
+
+
 def printed_by(call: str) -> str:
     return printed_by_a_fresh_interpreter(
         f"{WITHOUT_CORE_DUMPS}\nimport odd_class_builds\nodd_class_builds.{call}\n",
