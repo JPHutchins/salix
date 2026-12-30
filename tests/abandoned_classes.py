@@ -71,6 +71,21 @@ class AbandonsWhenCompared:
         return False
 
 
+class AbandonsWhenComparedAgain(AbandonsWhenCompared):
+    def __init__(self, hashed: int, abandonment: Abandonment, comparisons_before: int) -> None:
+        super().__init__(hashed, abandonment)
+        self.comparisons_before = comparisons_before
+
+    __hash__ = AbandonsWhenCompared.__hash__
+
+    def __eq__(self, other: object) -> bool:
+        del other
+        self.comparisons_before -= 1
+        if self.comparisons_before < 0:
+            self.abandonment()
+        return False
+
+
 class AbandonsWhenLookedUp:
     def __get__(self, instance: object, owner: type | None = None) -> object:
         del owner
@@ -254,3 +269,21 @@ def lived_through_a_collection(call: str, allocations: int) -> bool | None:
 
 def print_whether_the_class_lived_through_a_collection(call: str) -> None:
     print(True in [lived_through_a_collection(call, allocations) for allocations in range(20)])
+
+
+def lived_through_a_comparison(call: str, comparisons_before: int) -> list[bool]:
+    abandonment = Abandonment()
+    prepared = with_a_field()
+    copied = CALLS[call](prepared)
+    abandonment.expect(prepared.original, prepared.successor)
+    key = AbandonsWhenComparedAgain(hash(type(prepared.original)), abandonment, comparisons_before)
+    copyreg.dispatch_table[key] = None  # type: ignore[index, assignment]
+    copied()
+    del copyreg.dispatch_table[key]  # type: ignore[arg-type]
+
+    return abandonment.lived_on
+
+
+def print_whether_the_class_lived_through_every_comparison(call: str) -> None:
+    lived_on = [lived_through_a_comparison(call, comparisons_before) for comparisons_before in range(8)]
+    print([] in lived_on, [True] in lived_on, [False] in lived_on)

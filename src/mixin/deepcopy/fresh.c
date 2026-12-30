@@ -1,6 +1,7 @@
 #include <Python.h>
 
 #include "deepcopy.h"
+#include "../hidden_instance.h"
 #include "../mro.h"
 #include "../../owned.h"
 #include "../../types.h"
@@ -238,7 +239,8 @@ static PyObject * identities_of(
 static PyObject * plain_struct_copy(
 	StructType * const type,
 	PyObject * const tables,
-	PyObject * const value
+	PyObject * const value,
+	PyObject * * const hidden
 ) {
 	PyTypeObject * const cls = &type->heap_type.ht_type;
 	PyObject * const reductors = PyTuple_GET_ITEM(tables, DEEPCOPY_REDUCTORS);
@@ -258,7 +260,7 @@ static PyObject * plain_struct_copy(
 		return NULL;
 	}
 
-	PY_MOVABLE(copy, cls->tp_alloc(cls, 0));
+	PY_MOVABLE(copy, *hidden != NULL ? py_move(hidden) : cls->tp_alloc(cls, 0));
 	PY_MOVABLE(dict, NULL);
 
 	if (copy == NULL) {
@@ -291,7 +293,7 @@ static PyObject * plain_struct_copy(
 		Py_XSETREF(*struct_slot(type, copy, i), copied);
 	}
 
-	return py_move(&copy);
+	return no_longer_hidden(py_move(&copy));
 }
 
 static PyObject * struct_of_identities(
@@ -301,7 +303,8 @@ static PyObject * struct_of_identities(
 ) {
 	StructType * const type = struct_type_of(value);
 	PyTypeObject * const cls = &type->heap_type.ht_type;
-	PY_OWNED(held_class, Py_NewRef((PyObject *) cls));
+	HIDDEN_INSTANCE(hidden, cls->tp_dictoffset == 0 ? hidden_instance_of(cls) : NULL);
+	PY_OWNED(held_class, hidden == NULL ? Py_NewRef((PyObject *) cls) : NULL);
 	int const unregistered = table_entry_is(
 		PyTuple_GET_ITEM(tables, DEEPCOPY_DISPATCH),
 		cls,
@@ -322,7 +325,7 @@ static PyObject * struct_of_identities(
 		return NULL;
 	}
 
-	PY_MOVABLE(plain, plain_struct_copy(type, tables, value));
+	PY_MOVABLE(plain, plain_struct_copy(type, tables, value, &hidden));
 
 	if (plain != NULL || PyErr_Occurred()) {
 		return py_move(&plain);

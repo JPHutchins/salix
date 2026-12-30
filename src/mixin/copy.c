@@ -2,6 +2,7 @@
 
 #include "mixin.h"
 #include "exception_state.h"
+#include "hidden_instance.h"
 #include "mro.h"
 #include "../construct/construct.h"
 #include "../owned.h"
@@ -304,7 +305,8 @@ PyObject * interned_copy(StructType const * const type) {
 }
 
 PyObject * Struct_copy(PyObject * const self, PyObject * const noargs) {
-	PY_OWNED(held_class, Py_NewRef((PyObject *) Py_TYPE(self)));
+	HIDDEN_INSTANCE(hidden, hidden_instance_of(Py_TYPE(self)));
+	PY_OWNED(held_class, hidden == NULL ? Py_NewRef((PyObject *) Py_TYPE(self)) : NULL);
 
 	if (!is_struct(self)) {
 		return copy_delegate(
@@ -369,10 +371,14 @@ PyObject * Struct_copy(PyObject * const self, PyObject * const noargs) {
 		return py_move(&short_circuit);
 	}
 
-	PY_MOVABLE(copy, (
-		is_exception_struct(cls) ? exception_struct_copy(type, self, NULL, NULL) :
-		cls->tp_alloc(cls, 0)
-	));
+	PY_MOVABLE(
+		copy,
+		(
+			hidden != NULL ? py_move(&hidden) :
+			is_exception_struct(cls) ? exception_struct_copy(type, self, NULL, NULL) :
+			cls->tp_alloc(cls, 0)
+		)
+	);
 
 	if (copy == NULL) {
 		return NULL;
@@ -408,7 +414,7 @@ PyObject * Struct_copy(PyObject * const self, PyObject * const noargs) {
 	}
 #endif
 
-	return py_move(&copy);
+	return no_longer_hidden(py_move(&copy));
 }
 
 #ifdef TESTING
