@@ -172,13 +172,18 @@ struct new_definer {
 		NEW_DEFINER_AUTHORED,
 	} tag;
 	PyTypeObject * owner;
+	PyObject * nearest_entry;
 };
+
+static void new_definer_clear(struct new_definer const * const definer) {
+	Py_XDECREF(definer->nearest_entry);
+}
 
 static struct new_definer nearest_new(PyTypeObject * const cls, PyObject * const mro) {
 	PyTypeObject * nearest = NULL;
-	bool nearest_is_none = false;
+	PY_MOVABLE(nearest_entry, NULL);
 
-	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro) && !nearest_is_none; i += 1) {
+	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro) && nearest_entry != Py_None; i += 1) {
 		PyTypeObject * const owner = (PyTypeObject *) PyTuple_GET_ITEM(mro, i);
 		PY_OWNED(entry_dict, struct_type_dict(owner));
 
@@ -201,7 +206,7 @@ static struct new_definer nearest_new(PyTypeObject * const cls, PyObject * const
 
 		if (nearest == NULL) {
 			nearest = owner;
-			nearest_is_none = entry == Py_None;
+			nearest_entry = Py_NewRef(entry);
 		}
 
 		if (
@@ -213,9 +218,12 @@ static struct new_definer nearest_new(PyTypeObject * const cls, PyObject * const
 		}
 	}
 
+	bool const nearest_is_none = nearest_entry == Py_None;
+
 	return (struct new_definer){
 		.tag = nearest_is_none ? NEW_DEFINER_NONE : NEW_DEFINER_AUTHORED,
 		.owner = nearest != NULL ? nearest : cls,
+		.nearest_entry = py_move(&nearest_entry),
 	};
 }
 
@@ -269,6 +277,37 @@ static enum result refuse_a_skipped_new(
 	Py_UNREACHABLE();
 }
 
+static enum result refuse_dropped_parameters(
+	StructType * const struct_class,
+	PyTypeObject * const constructing,
+	struct new_definer const definer
+) {
+	PY_OWNED(held_constructing, Py_NewRef((PyObject *) constructing));
+
+	switch (definer.tag) {
+		case NEW_DEFINER_ERROR:
+			return RESULT_ERROR;
+		case NEW_DEFINER_NONE:
+			return RESULT_OK;
+		case NEW_DEFINER_ALLOCATOR:
+			return dropped_parameters_error(struct_class, constructing);
+		case NEW_DEFINER_AUTHORED: {
+			int const covered = deprecation_covers_a_built_in(
+				&struct_class->heap_type.ht_type,
+				definer.nearest_entry
+			);
+
+			return (
+				covered == 1 ? dropped_parameters_error(struct_class, constructing) :
+				covered == 0 ? RESULT_OK :
+				RESULT_ERROR
+			);
+		}
+	}
+
+	Py_UNREACHABLE();
+}
+
 static struct field_lookup field_named(
 	StructType const * const struct_class,
 	char const * const name
@@ -290,7 +329,10 @@ enum result install_constructor(StructType * const struct_class, PyObject * cons
 	bool const own_init = defines_own_init(struct_class, mro, namespace);
 	struct_class->struct_own_init = own_init;
 
-	struct new_definer const definer = nearest_new(&struct_class->heap_type.ht_type, mro);
+	__attribute__((cleanup(new_definer_clear))) struct new_definer const definer = nearest_new(
+		&struct_class->heap_type.ht_type,
+		mro
+	);
 
 	if (refuse_a_skipped_new(struct_class, definer, own_init) != RESULT_OK) {
 		return RESULT_ERROR;
@@ -304,8 +346,8 @@ enum result install_constructor(StructType * const struct_class, PyObject * cons
 	struct_class->struct_family_owned = constructing.exception_family;
 
 	if (
-		definer.tag == NEW_DEFINER_ALLOCATOR &&
-		refuse_dropped_fields(struct_class, constructing.type) != RESULT_OK
+		init_drops_parameters(struct_class, constructing.type) &&
+		refuse_dropped_parameters(struct_class, constructing.type, definer) != RESULT_OK
 	) {
 		return RESULT_ERROR;
 	}

@@ -82,6 +82,8 @@ A struct with fields or `InitVar`s on any other built-in type whose `__init__`
 is written in C, such as `dict` or `list`, is refused too, unless a Python
 `__init__` or `__new__` takes over. `object.__init__` isn't enough for a type
 that also has a `__new__` of its own, as these two do.
+The `__new__` that `@warnings.deprecated` gives a class takes over for neither
+kind of base.
 
 The keywords opt out of the defaults. `frozen=False` opens the record for
 writes and drops the hashing — under the default `eq=True` a writable struct

@@ -8,18 +8,21 @@
 
 static PyTypeObject * native_init_type(PyTypeObject * type);
 
-enum result refuse_dropped_fields(
+bool init_drops_parameters(
 	StructType const * const struct_class,
 	PyTypeObject const * const constructing
 ) {
-	if (
-		constructing == NULL ||
-		!struct_class->struct_own_init ||
-		struct_parameter_count(struct_class) == 0
-	) {
-		return RESULT_OK;
-	}
+	return (
+		constructing != NULL &&
+		struct_class->struct_own_init &&
+		struct_parameter_count(struct_class) > 0
+	);
+}
 
+enum result dropped_parameters_error(
+	StructType const * const struct_class,
+	PyTypeObject const * const constructing
+) {
 	PyErr_Format(
 		PyExc_TypeError,
 		struct_class->struct_field_count > 0 ? (
