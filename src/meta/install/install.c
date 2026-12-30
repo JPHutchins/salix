@@ -277,6 +277,20 @@ static enum result refuse_a_skipped_new(
 	Py_UNREACHABLE();
 }
 
+static int an_author_sets_the_fields(
+	struct constructing const constructing,
+	PyObject * const mro,
+	struct new_definer const definer
+) {
+	return (
+		(
+			definer.tag == NEW_DEFINER_ALLOCATOR ||
+			extends_a_struct_left_to_an_author(constructing, mro)
+		) ? runs_an_author_init(constructing, mro) :
+		0
+	);
+}
+
 static enum result refuse_dropped_parameters(
 	StructType * const struct_class,
 	PyTypeObject * const constructing,
@@ -343,10 +357,21 @@ enum result install_constructor(StructType * const struct_class, PyObject * cons
 		mro
 	);
 
-	struct_class->struct_family_owned = constructing.exception_family;
+	bool const drops_parameters = init_drops_parameters(struct_class, constructing.type);
+	int const authored = (
+		drops_parameters ? an_author_sets_the_fields(constructing, mro, definer) :
+		0
+	);
+
+	if (authored < 0) {
+		return RESULT_ERROR;
+	}
+
+	struct_class->struct_family_owned = constructing.exception_family && authored == 0;
 
 	if (
-		init_drops_parameters(struct_class, constructing.type) &&
+		drops_parameters &&
+		authored == 0 &&
 		refuse_dropped_parameters(struct_class, constructing.type, definer) != RESULT_OK
 	) {
 		return RESULT_ERROR;

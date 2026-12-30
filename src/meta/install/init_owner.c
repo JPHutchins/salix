@@ -188,6 +188,56 @@ struct constructing constructing_type(PyTypeObject * const cls, PyObject * const
 	return (struct constructing){.type = NULL};
 }
 
+int runs_an_author_init(struct constructing const constructing, PyObject * const mro) {
+	if (!constructing.exception_family) {
+		return 0;
+	}
+
+	PY_OWNED(name, PyUnicode_FromString("__init__"));
+
+	if (name == NULL) {
+		return -1;
+	}
+
+	for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); i += 1) {
+		PY_OWNED(dict, struct_type_dict((PyTypeObject *) PyTuple_GET_ITEM(mro, i)));
+		PY_OWNED(init_value, dict != NULL ? dict_value_ref(dict, name) : NULL);
+
+		if (init_value == NULL && PyErr_Occurred()) {
+			return -1;
+		}
+
+		if (init_value != NULL) {
+			return (
+				!Py_IS_TYPE(init_value, &PyWrapperDescr_Type) &&
+				!typing_init_placeholder(init_value)
+			);
+		}
+	}
+
+	return 0;
+}
+
+bool extends_a_struct_left_to_an_author(
+	struct constructing const constructing,
+	PyObject * const mro
+) {
+	for (Py_ssize_t i = 1; i < PyTuple_GET_SIZE(mro); i += 1) {
+		PyObject * const entry = PyTuple_GET_ITEM(mro, i);
+
+		if (
+			is_struct_class(entry) &&
+			PyType_IsSubtype((PyTypeObject *) entry, constructing.type) &&
+			((StructType *) entry)->struct_own_init &&
+			!((StructType *) entry)->struct_family_owned
+		) {
+			return true;
+		}
+	}
+
+	return false;
+}
+
 static PyTypeObject * native_init_type(PyTypeObject * const type) {
 	PY_OWNED(init_value, Py_XNewRef(dict_get_string(type->tp_dict, "__init__")));
 
