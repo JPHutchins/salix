@@ -1,3 +1,4 @@
+import functools
 import gc
 import weakref
 from collections.abc import Callable, Mapping
@@ -70,6 +71,16 @@ def answer_with_a_number(*given: object) -> object:
 
 def print_the_refusal_of_a_field_under(key: object) -> None:
     print(refusal_of(type(Struct), (Struct,), {key: field()}))
+
+
+def print_the_refusal_of_a_number_as_a_keyword(function: Callable[..., object], *given: object) -> None:
+    called: Any = functools.partial(function, *given)
+    called.keywords[5] = None
+
+    try:
+        print("accepted", called())
+    except TypeError as refused:
+        print(refused)
 
 
 def print_whether_a_comparison_holds_the_name() -> None:

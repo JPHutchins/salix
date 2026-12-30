@@ -49,9 +49,18 @@ def test_a_field_without_an_annotation_is_refused_under_any_key(key: str, shown:
     )
 
 
+@starts_a_subprocess
+@pytest.mark.parametrize("given", ("type(Struct), 'Built', (Struct,), {}", "field"))
+def test_a_keyword_that_is_a_number_is_refused(given: str) -> None:
+    assert (
+        printed_by(f"print_the_refusal_of_a_number_as_a_keyword({given})")
+        == "keywords must be strings"
+    )
+
+
 def printed_by(call: str) -> str:
     return printed_by_a_fresh_interpreter(
-        f"{WITHOUT_CORE_DUMPS}\nimport odd_class_builds\nodd_class_builds.{call}\n",
+        f"{WITHOUT_CORE_DUMPS}\nimport odd_class_builds\nfrom salix import Struct, field\nodd_class_builds.{call}\n",
         imports_test_helpers=True,
         debugs_memory=True,
     )

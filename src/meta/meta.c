@@ -133,6 +133,10 @@ PyObject * StructMeta_new(
 
 	PY_OWNED(held_metatype, Py_NewRef((PyObject *) metatype));
 
+	if (keywords != NULL && !PyArg_ValidateKeywordArguments(keywords)) {
+		return NULL;
+	}
+
 	if (!every_base_is_a_class(bases)) {
 		PY_OWNED(built_without_them, PyType_Type.tp_new(metatype, args, keywords));
 
