@@ -301,7 +301,7 @@ PyObject * Struct_vectorcall(
 	enum result bound = RESULT_OK;
 
 	if (made_by_own_new) {
-		bound = bind_over_new(type, self, arguments, positional_count, keyword_names);
+		bound = bind_over_new(type, self, NULL, arguments, positional_count, keyword_names);
 	} else {
 		bind_positional(type, self, arguments, positional_count, !fallback_allocated);
 

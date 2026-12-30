@@ -38,6 +38,7 @@ enum result bind_keywords(
 enum result bind_over_new(
 	StructType const * type,
 	PyObject * self,
+	PyObject * carried,
 	PyObject * const * arguments,
 	Py_ssize_t positional_count,
 	PyObject * keyword_names
@@ -106,8 +107,6 @@ PyObject * family_rebuilt_copy(
 enum result carry_group_members(
 	StructType * type,
 	PyObject * self,
-	PyObject * msg,
-	PyObject * excs,
 	PyObject * source,
 	PyObject * deepcopier,
 	PyObject * memo

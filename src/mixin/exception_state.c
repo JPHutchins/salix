@@ -114,7 +114,7 @@ static enum result carry_member(
 		return RESULT_ERROR;
 	}
 
-	Py_XSETREF(*object_member(copy, member), py_move(copied != NULL ? &copied : &value));
+	locked_replace(copy, object_member(copy, member), py_move(copied != NULL ? &copied : &value));
 
 	return RESULT_OK;
 }
@@ -124,13 +124,7 @@ static PyObject * * object_member(PyObject * const self, PyMemberDef const * con
 }
 
 static PyObject * object_member_ref(PyObject * const self, PyMemberDef const * const member) {
-	PyObject * value;
-
-	STRUCT_BEGIN_CRITICAL_SECTION(self);
-	value = Py_XNewRef(*object_member(self, member));
-	STRUCT_END_CRITICAL_SECTION();
-
-	return value;
+	return locked_read(self, object_member(self, member));
 }
 
 #ifdef TESTING

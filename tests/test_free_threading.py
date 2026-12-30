@@ -955,6 +955,10 @@ def delete_if_set(owner: object, name: str) -> None:
         delattr(owner, name)
 
 
+def new_members() -> dict[str, object]:
+    return {"message": "m" * 1_000, "exceptions": [ValueError()]}
+
+
 def test_threads_can_build_a_group_whose_new_returns_the_same_instance() -> None:
     cls, built = shared_exception(
         "ExceptionGroup", ("message", "exceptions"), ("m", [ValueError()])
@@ -1004,6 +1008,62 @@ def test_threads_that_fill_the_same_default_leak_none(body: dict[str, object]) -
     gc.collect()
 
     assert sum(type(tracked) is Counted for tracked in gc.get_objects()) <= 2
+
+
+@pytest.mark.parametrize(
+    ("base_name", "names", "arguments", "body"),
+    [
+        ("OSError", ("x", "y"), (1, "b"), {}),
+        (
+            "ExceptionGroup",
+            ("message", "exceptions"),
+            ("m", [ValueError()]),
+            {"__init__": init_that_ignores_its_arguments},
+        ),
+        (
+            "ExceptionGroup",
+            ("exceptions",),
+            ("m" * 1_000, [ValueError()]),
+            {"__init__": init_that_ignores_its_arguments},
+        ),
+    ],
+    ids=["exception", "group", "group_without_a_message"],
+)
+def test_threads_can_replace_the_fields_of_an_instance_that_new_returns_again(
+    base_name: str,
+    names: tuple[str, ...],
+    arguments: tuple[object, ...],
+    body: dict[str, object],
+) -> None:
+    _, built = shared_exception(base_name, names, arguments, **body)
+
+    def work() -> None:
+        for _ in range(ITERATIONS):
+            made = {**new_members(), "x": object(), "y": object()}
+
+            assert replace(built, **{name: made[name] for name in names}) is built
+
+    run_on_every_thread(work)
+
+
+def test_threads_that_fill_a_deleted_field_in_replace_leak_none() -> None:
+    _, built = shared_exception(
+        "ValueError", ("x", "y"), (1, 2), __init__=init_that_ignores_its_arguments
+    )
+
+    def change() -> None:
+        for _ in range(ITERATIONS):
+            replace(built, x=1)
+
+    def set_and_delete() -> None:
+        for _ in range(ITERATIONS):
+            built.y = Counted()
+            delete_if_set(built, "y")
+
+    run_in_roles((change, set_and_delete))
+    gc.collect()
+
+    assert sum(type(tracked) is Counted for tracked in gc.get_objects()) <= 1
 
 
 @pytest.mark.parametrize("first_copies", ("while the copy module changes", "before the copy module changes"))

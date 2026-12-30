@@ -396,19 +396,7 @@ PyObject * Struct_copy(PyObject * const self, PyObject * const noargs) {
 
 #if PY_VERSION_HEX >= 0x030B0000
 	if (type->struct_group_family) {
-		PyBaseExceptionGroupObject * const source_group = (PyBaseExceptionGroupObject *) self;
-
-		if (
-			carry_group_members(
-				type,
-				copy,
-				source_group->msg,
-				source_group->excs,
-				self,
-				NULL,
-				NULL
-			) != RESULT_OK
-		) {
+		if (carry_group_members(type, copy, self, NULL, NULL) != RESULT_OK) {
 			return NULL;
 		}
 	}

@@ -241,23 +241,19 @@ PyObject * Struct_replace(
 			}
 
 			if (replaced != NULL) {
-				struct_slots_set_from(type, replaced, values);
-
-				for (Py_ssize_t i = 0; i < change_count; ++i) {
-					struct field_lookup const found = find_field(
+				if (
+					bind_over_new(
 						type,
-						PyTuple_GET_ITEM(keyword_names, i)
-					);
-
-					if (found.tag != FIELD_LOOKUP_FOUND) {
-						return NULL;
-					}
-
-					Py_XSETREF(
-						*struct_slot(type, replaced, found.index),
-						Py_NewRef(arguments[nargs + i])
-					);
+						replaced,
+						values,
+						arguments,
+						0,
+						keyword_names
+					) != RESULT_OK
+				) {
+					return NULL;
 				}
+
 #if PY_VERSION_HEX >= 0x030B0000
 				if (type->struct_group_family) {
 					PyBaseExceptionGroupObject * const source_group =
@@ -276,7 +272,7 @@ PyObject * Struct_replace(
 								type,
 								replaced,
 								type->struct_message_index >= 0 ? NULL :
-								Py_XNewRef(source_group->msg)
+								locked_read(self, &source_group->msg)
 							) != RESULT_OK
 						) {
 							return NULL;
@@ -298,17 +294,7 @@ PyObject * Struct_replace(
 							return NULL;
 						}
 
-						if (
-							carry_group_members(
-								type,
-								replaced,
-								source_group->msg,
-								source_group->excs,
-								self,
-								NULL,
-								NULL
-							) != RESULT_OK
-						) {
+						if (carry_group_members(type, replaced, self, NULL, NULL) != RESULT_OK) {
 							return NULL;
 						}
 					}
@@ -380,21 +366,32 @@ PyObject * Struct_replace(
 			return NULL;
 		}
 
+		bool const shared = is_exception_struct(cls);
+
 		if (!type->struct_family_owned) {
 			for (Py_ssize_t i = 0; i < type->struct_field_count; ++i) {
 				PyObject * const value = PyTuple_GET_ITEM(values, i);
 				PyObject * * const slot = struct_slot(type, replaced, i);
 
 				if (value != NULL && *slot == NULL) {
-					*slot = Py_NewRef(value);
+					if (shared) {
+						locked_fill(replaced, slot, Py_NewRef(value));
+					} else {
+						*slot = Py_NewRef(value);
+					}
 				}
 			}
 		}
 
 		PY_MOVABLE(source_dict, NULL);
-		struct_slots_copy_into(type, self, replaced, &source_dict);
 
-		if (source_dict != NULL && struct_dict_copy_merged(source_dict, replaced) < 0) {
+		if (shared) {
+			struct_slots_copy_into_shared(type, self, replaced, &source_dict);
+		} else {
+			struct_slots_copy_into(type, self, replaced, &source_dict);
+		}
+
+		if (source_dict != NULL && struct_dict_merged(source_dict, replaced, shared) < 0) {
 			return NULL;
 		}
 
@@ -427,22 +424,12 @@ PyObject * Struct_replace(
 				group_members_from_fields(
 					type,
 					copy,
-					type->struct_message_index >= 0 ? NULL : Py_XNewRef(source_group->msg)
+					type->struct_message_index >= 0 ? NULL : locked_read(self, &source_group->msg)
 				) != RESULT_OK
 			) {
 				return NULL;
 			}
-		} else if (
-			carry_group_members(
-				type,
-				copy,
-				source_group->msg,
-				source_group->excs,
-				self,
-				NULL,
-				NULL
-			) != RESULT_OK
-		) {
+		} else if (carry_group_members(type, copy, self, NULL, NULL) != RESULT_OK) {
 			return NULL;
 		}
 	}
