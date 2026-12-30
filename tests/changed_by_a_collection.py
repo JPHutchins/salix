@@ -220,6 +220,48 @@ def default_dict_that_changes(change: str) -> Scenario:
     )
 
 
+def default_list_that_changes(change: str, kind: type[list[object]] = list) -> Scenario:
+    owner = struct_class("Defaulted", (Struct,), ["a"], a=kind(range(30)))
+    default = owner.__struct_defaults__[0]
+
+    return Scenario(
+        owner,
+        default.clear if change == "clear" else lambda: default.extend(GROWN),
+        lambda built: len([*built.a]),
+    )
+
+
+def default_dict_that_looks_empty(change: str) -> Scenario:
+    owner = struct_class("Defaulted", (Struct,), ["a"], a=DictThatLooksEmpty())
+    default = owner.__struct_defaults__[0]
+    default.update({str(index): index for index in range(30)})
+
+    return Scenario(
+        owner,
+        default.clear if change == "clear" else lambda: default.update(GROWN),
+        lambda built: [(len(copied), len([*copied])) for copied in built.a.given],
+    )
+
+
+def default_struct_whose_fields_are_deleted(*, frozen: bool) -> Scenario:
+    values = {"a": {1}, "b": {2}, "c": {3}}
+    inner = struct_class("Inner", (Struct,), [*values], frozen=frozen)
+    owner = struct_class("Defaulted", (Struct,), ["a"], a=inner(**values))
+
+    def change() -> None:
+        for found in gc.get_objects():
+            if type(found) is inner:
+                for name in values:
+                    if hasattr(found, name):
+                        vars(inner)[name].__delete__(found)
+
+    return Scenario(
+        owner,
+        change,
+        lambda built: [name for name, value in values.items() if getattr(built.a, name, value) != value],
+    )
+
+
 def instance_whose_class_is_freed(how: str) -> Scenario:
     fields = [f"f{index}" for index in range(20)]
     owners = [struct_class("Point", (Struct,), fields)]
@@ -293,7 +335,9 @@ def group_class(**body: object) -> Any:
     )
 
 
-def struct_class(name: str, bases: tuple[type, ...], fields: list[str], **body: object) -> Any:
+def struct_class(
+    name: str, bases: tuple[type, ...], fields: list[str], *, frozen: bool = False, **body: object
+) -> Any:
     return type(Struct)(
         name,
         bases,
@@ -302,7 +346,7 @@ def struct_class(name: str, bases: tuple[type, ...], fields: list[str], **body: 
             "__annotations__": dict.fromkeys(fields, object),
             **body,
         },
-        frozen=False,
+        frozen=frozen,
     )
 
 
@@ -335,3 +379,17 @@ def fresh(text: str) -> str:
 
 class Listed(list[object]):
     pass
+
+
+class ListThatLooksEmpty(list[object]):
+    def __len__(self) -> int:
+        return 0
+
+
+class DictThatLooksEmpty(dict[str, int]):
+    def __init__(self, *given: dict[str, int]) -> None:
+        super().__init__()
+        self.given = given
+
+    def __len__(self) -> int:
+        return 0

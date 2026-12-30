@@ -139,6 +139,25 @@ def test_a_default_dict_changed_by_a_collection_is_copied_whole(change: str) -> 
 
 
 @starts_a_subprocess
+@pytest.mark.parametrize("kind", ["list", "changed.ListThatLooksEmpty"])
+@pytest.mark.parametrize("change", ["clear", "grow"])
+def test_a_default_list_changed_by_a_collection_is_copied_whole(kind: str, change: str) -> None:
+    assert outcomes(f"default_list_that_changes({change!r}, {kind})") <= {"30", "0", "5030"}
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("change", ["clear", "grow"])
+def test_a_default_dict_that_looks_empty_is_copied_whole(change: str) -> None:
+    assert outcomes(f"default_dict_that_looks_empty({change!r})") <= {"[(30, 30)]", "[(0, 0)]", "[(5030, 5030)]"}
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("frozen", [True, False])
+def test_a_default_struct_whose_fields_a_collection_deletes_is_copied_from_live_values(frozen: bool) -> None:
+    assert outcomes(f"default_struct_whose_fields_are_deleted(frozen={frozen})") == {"[]"}
+
+
+@starts_a_subprocess
 @pytest.mark.parametrize("how", ["replace", "fields", "to_dict"])
 def test_a_class_freed_by_a_collection_is_read_to_the_end(how: str) -> None:
     names = [f"f{index}" for index in range(20)]

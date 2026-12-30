@@ -68,6 +68,12 @@ static inline PyObject * dict_copy(PyObject * const dict) {
 	return PyDict_Copy(dict);
 }
 
+static inline PyObject * list_copy(PyObject * const list) {
+	COLLECTOR_PAUSED(was_enabled, PyList_GET_SIZE(list) > 0);
+
+	return PyList_GetSlice(list, 0, PY_SSIZE_T_MAX);
+}
+
 static inline PyObject * unshared_tuple(PyObject * const values) {
 	PY_OWNED(held, Py_NewRef(values));
 	COLLECTOR_PAUSED(was_enabled, PyList_CheckExact(values));

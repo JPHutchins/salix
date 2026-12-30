@@ -64,7 +64,7 @@ static PyObject * proven_copy(PyObject * * const copied, enum keeps_identity con
 }
 
 static PyObject * list_of_identities(PyObject * const tables, PyObject * const value) {
-	PY_MOVABLE(copied, PyList_GetSlice(value, 0, PY_SSIZE_T_MAX));
+	PY_MOVABLE(copied, list_copy(value));
 
 	return copied != NULL ? proven_copy(&copied, every_item_keeps_identity(tables, copied)) : NULL;
 }

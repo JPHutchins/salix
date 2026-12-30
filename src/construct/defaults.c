@@ -7,13 +7,10 @@
 #include "../types.h"
 #include "../mixin/mixin.h"
 
-typedef PyObject * (*default_copier)(struct copy_request request, PyObject * declared);
+typedef PyObject * (*default_copier)(PyObject * declared);
 
 static PyObject * borrowed_default_deepcopy(struct salix_state * state);
-
-static PyObject * copy_list(PyObject * const declared) {
-	return PyList_GetSlice(declared, 0, PyList_GET_SIZE(declared));
-}
+static PyObject * copy_of_a_mutable_default(struct copy_request request, PyObject * declared);
 
 static PyObject * copy_declared(PyObject * const declared, PyObject * const seed) {
 	return PyObject_CallOneArg((PyObject *) Py_TYPE(declared), seed);
@@ -52,7 +49,7 @@ static PyObject * deep_copy_or_share(struct copy_request const request, PyObject
 static PyObject * copy_or_base(
 	struct copy_request const request,
 	PyObject * const declared,
-	PyObject * (* const base_copy) (PyObject *)
+	default_copier const base_copy
 ) {
 	Py_ssize_t const size = PyObject_Size(declared);
 
@@ -85,44 +82,25 @@ static PyObject * copy_or_base(
 	return base_copy(declared);
 }
 
-static PyObject * copy_list_or_base(struct copy_request const request, PyObject * const declared) {
-	return copy_or_base(request, declared, copy_list);
-}
-
-static PyObject * copy_dict_or_base(struct copy_request const request, PyObject * const declared) {
-	return copy_or_base(request, declared, PyDict_Copy);
-}
-
-static PyObject * copy_set_or_base(struct copy_request const request, PyObject * const declared) {
-	return copy_or_base(request, declared, PySet_New);
-}
-
-static PyObject * copy_bytearray_or_base(
-	struct copy_request const request,
-	PyObject * const declared
-) {
-	return copy_or_base(request, declared, PyByteArray_FromObject);
-}
-
-static default_copier copies_default(PyTypeObject * const kind) {
+static default_copier base_copier_of(PyTypeObject * const kind) {
 	if (kind == &PyTuple_Type || kind == &PyFrozenSet_Type) {
 		return NULL;
 	}
 
 	if (PyType_IsSubtype(kind, &PyList_Type)) {
-		return copy_list_or_base;
+		return list_copy;
 	}
 
 	if (PyType_IsSubtype(kind, &PyDict_Type)) {
-		return copy_dict_or_base;
+		return dict_copy;
 	}
 
 	if (PyType_IsSubtype(kind, &PySet_Type)) {
-		return copy_set_or_base;
+		return PySet_New;
 	}
 
 	if (PyType_IsSubtype(kind, &PyByteArray_Type)) {
-		return copy_bytearray_or_base;
+		return PyByteArray_FromObject;
 	}
 
 	return NULL;
@@ -250,27 +228,42 @@ static bool is_immutable_throughout(PyObject * const declared) {
 	);
 }
 
-static bool copying_can_run_user_code(PyObject * const declared) {
-	bool const is_builtin_container = (
+static bool is_builtin_container(PyObject * const declared) {
+	return (
 		PyList_CheckExact(declared) ||
 		PyDict_CheckExact(declared) ||
 		PySet_CheckExact(declared) ||
 		PyByteArray_CheckExact(declared)
 	);
-
-	return !is_builtin_container || PyObject_Size(declared) > 0;
 }
 
 PyObject * struct_default_copy(struct copy_request const request, PyObject * const declared) {
-	if (is_immutable_throughout(declared)) {
-		return Py_NewRef(declared);
+	return (
+		is_immutable_throughout(declared) ? Py_NewRef(declared) :
+		copy_of_a_mutable_default(request, declared)
+	);
+}
+
+[[gnu::noinline]] static PyObject * copy_of_a_mutable_default(
+	struct copy_request const request,
+	PyObject * const declared
+) {
+	bool const is_builtin = is_builtin_container(declared);
+
+	if (is_builtin && PyObject_Size(declared) == 0) {
+		return base_copier_of(Py_TYPE(declared))(declared);
 	}
 
-	PY_OWNED(held_default, copying_can_run_user_code(declared) ? Py_NewRef(declared) : NULL);
-	default_copier const copy = copies_default(Py_TYPE(declared));
+	PY_OWNED(held_default, Py_NewRef(declared));
 
-	if (copy != NULL) {
-		return copy(request, declared);
+	if (is_builtin) {
+		return deep_copy_or_share(request, declared);
+	}
+
+	default_copier const base_copy = base_copier_of(Py_TYPE(declared));
+
+	if (base_copy != NULL) {
+		return copy_or_base(request, declared, base_copy);
 	}
 
 	if (is_mutable_struct(declared)) {
