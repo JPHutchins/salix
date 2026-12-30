@@ -1,0 +1,6 @@
+{
+  "enrichment: ancestors": "^(_get_id2linked|_get_linked_ids|_get_id2parents|get_go2ancestors|get_id2parents|get_go2parents_go2obj|_get_id2children|get_id2children|get_id2upper|get_id2lower|CurNHigher|CurNHigher\\.\\S+|GoDepth1LettersWr\\S*|get_go2descendants) ",
+  "similarity: ancestors": "^GOTerm\\.get_all_parents ",
+  "similarity: the rest": "^(resnik_sim|lin_sim|most_informative_common_ancestor|common_parent_go_ids|get_info_content|lin_sim_calc)",
+  "imports": "^_find_and_load "
+}
