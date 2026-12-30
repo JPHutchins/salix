@@ -38,6 +38,9 @@ struct salix_state;
 
 enum result replace_cache_fill(struct salix_state * state);
 
-PyObject * struct_default_copy(struct salix_state * state, PyObject * declared);
+struct copy_request {
+	struct salix_state * state;
+	bool mirrors_deepcopy;
+};
 
-void defaults_free(void);
+PyObject * struct_default_copy(struct copy_request request, PyObject * declared);

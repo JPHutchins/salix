@@ -4,6 +4,7 @@
 #include "../annotations.h"
 #include "../construct.h"
 #include "fields.h"
+#include "../meta.h"
 #include "../owned.h"
 #include "../result.h"
 #include "../types.h"
@@ -84,7 +85,7 @@ struct field_plan field_plan_build(
 	PyObject * const bases,
 	PyObject * const namespace,
 	bool const class_keyword_only,
-	PyObject * const missing
+	struct salix_state * const state
 ) {
 	struct field_plan plan = {0};
 
@@ -164,7 +165,7 @@ struct field_plan field_plan_build(
 	plan_built.declared_annotations = Py_NewRef(annotations);
 	plan_built.mro_default_names = PyList_AsTuple(mro_default_names);
 	plan_built.default_by_name = Py_NewRef(default_by_name);
-	plan_built.missing = Py_NewRef(missing);
+	plan_built.state = state;
 	struct parameter_table const table = parameter_table_of(&plan_built, keyword_only_names);
 	plan_built.parameter_shapes = table.shapes;
 	plan_built.positional_count = table.positional_count;
@@ -291,7 +292,6 @@ void field_plan_clear(struct field_plan * const plan) {
 	Py_CLEAR(plan->class_var_positions);
 	Py_CLEAR(plan->mro_default_names);
 	Py_CLEAR(plan->default_by_name);
-	Py_CLEAR(plan->missing);
 	PyMem_Free(plan->parameter_shapes);
 	plan->parameter_shapes = NULL;
 	plan->positional_count = 0;
@@ -803,12 +803,15 @@ static struct default_table build_defaults(
 			(
 				indices[i] != NO_DEFAULT ?
 					dict_value_ref(plan->default_by_name, PySequence_Fast_GET_ITEM(names, i)) :
-				Py_NewRef(plan->missing)
+				Py_NewRef(plan->state->missing)
 			)
 		);
 		PyObject * const stored = (
 			value == NULL ? NULL :
-			indices[i] != NO_DEFAULT ? struct_default_copy(NULL, value) :
+			indices[i] != NO_DEFAULT ? struct_default_copy(
+				(struct copy_request){.state = plan->state},
+				value
+			) :
 			Py_NewRef(value)
 		);
 
@@ -860,10 +863,12 @@ static struct field_plan plan_over(
 	PyObject * const default_by_name,
 	struct parameter_shape * const shapes
 ) {
+	static struct salix_state state = {.missing = Py_None};
+
 	return (struct field_plan){
 		.parameter_names = parameter_names,
 		.default_by_name = default_by_name,
-		.missing = Py_None,
+		.state = &state,
 		.parameter_shapes = shapes,
 	};
 }

@@ -116,88 +116,24 @@ PyObject * co_base_override(PyObject * const self, PyObject * const name) {
 	return NULL;
 }
 
-static PyObject * copy_cached_build(enum copy_cached const kind) {
-	static char const * const names[] = {
-		[COPY_SHALLOW_HOOK_NAME] = "__copy__",
-		[COPY_DEEP_HOOK_NAME] = "__deepcopy__",
-		[COPY_DEEPCOPY_NAME] = "deepcopy",
-		[COPY_DISPATCH_TABLE_NAME] = "dispatch_table",
-	};
-
-	return PyUnicode_InternFromString(names[kind]);
-}
-
-enum result copy_cache_fill(struct salix_state * const state) {
-	for (enum copy_cached kind = 0; kind < COPY_CACHED_COUNT; kind += 1) {
-		Py_XSETREF(state->copy_cache[kind], copy_cached_build(kind));
-
-		if (state->copy_cache[kind] == NULL) {
-			return RESULT_ERROR;
-		}
-	}
-
-	return RESULT_OK;
-}
-
-static PyObject * copy_cached(PyObject * const self, enum copy_cached const kind) {
-	struct salix_state const * const state = created_struct_state_of(self);
-
-	return state != NULL ? Py_NewRef(state->copy_cache[kind]) : copy_cached_build(kind);
-}
-
-static PyObject * copy_module_of(PyObject * const self) {
-	struct salix_state * const state = created_struct_state_of(self);
-
-	if (state == NULL) {
-		return PyImport_ImportModule("copy");
-	}
-
-	PyObject * cached = NULL;
-
-	STRUCT_BEGIN_CRITICAL_SECTION(state->pickle_cache[PICKLE_REDUCE_EX_NAME]);
-	cached = Py_XNewRef(state->copy_module);
-	STRUCT_END_CRITICAL_SECTION();
-
-	if (cached != NULL) {
-		return cached;
-	}
-
-	PY_OWNED(imported, PyImport_ImportModule("copy"));
-
-	if (imported == NULL) {
-		return NULL;
-	}
-
-	PyObject * stored = NULL;
-
-	STRUCT_BEGIN_CRITICAL_SECTION(state->pickle_cache[PICKLE_REDUCE_EX_NAME]);
-
-	if (state->copy_module == NULL) {
-		state->copy_module = Py_NewRef(imported);
-	}
-
-	stored = Py_NewRef(state->copy_module);
-	STRUCT_END_CRITICAL_SECTION();
-
-	return stored;
-}
-
 PyObject * copy_dispatch_prologue(
 	PyObject * const self,
 	enum copy_cached const hook,
 	PyObject * const argument,
 	bool const dispatch_truthy,
-	PyObject * * const copy_module,
+	PyObject * * const imported,
 	PyObject * * const copier
 ) {
 	PyTypeObject * const cls = Py_TYPE(self);
-	PY_OWNED(copy_name, copy_cached(self, hook));
+	struct salix_state * const state = created_struct_state_of(self);
+	PY_OWNED(built_name, state == NULL ? copy_cached_build(hook) : NULL);
+	PyObject * const hook_name = state != NULL ? state->copy_cache[hook] : built_name;
 
-	if (copy_name == NULL) {
+	if (hook_name == NULL) {
 		return NULL;
 	}
 
-	PY_OWNED(deferred, co_base_override(self, copy_name));
+	PY_OWNED(deferred, co_base_override(self, hook_name));
 
 	if (deferred == NULL && PyErr_Occurred()) {
 		return NULL;
@@ -207,23 +143,8 @@ PyObject * copy_dispatch_prologue(
 		return PyObject_CallOneArg(deferred, argument);
 	}
 
-	PY_MOVABLE(module, copy_module_of(self));
-
-	if (module == NULL) {
-		return NULL;
-	}
-
-	PY_OWNED(dispatch_table_name, copy_cached(self, COPY_DISPATCH_TABLE_NAME));
-	PY_OWNED(
-		dispatch_table,
-		dispatch_table_name != NULL ? PyObject_GetAttr(module, dispatch_table_name) : NULL
-	);
-
-	if (dispatch_table == NULL) {
-		return NULL;
-	}
-
-	PY_MOVABLE(registered, dict_value_ref(dispatch_table, (PyObject *) cls));
+	PY_MOVABLE(module, state == NULL ? PyImport_ImportModule("copy") : NULL);
+	PY_MOVABLE(registered, registered_copier(state, module, cls));
 
 	if (registered == NULL && PyErr_Occurred()) {
 		return NULL;
@@ -243,7 +164,7 @@ PyObject * copy_dispatch_prologue(
 		}
 	}
 
-	*copy_module = py_move(&module);
+	*imported = py_move(&module);
 	*copier = py_move(&registered);
 
 	return NULL;
@@ -399,11 +320,11 @@ PyObject * Struct_copy(PyObject * const self, PyObject * const noargs) {
 		return NULL;
 	}
 
-	PY_MOVABLE(copy_module, NULL);
+	PY_MOVABLE(imported, NULL);
 	PY_MOVABLE(copier, NULL);
 	PY_MOVABLE(
 		deferred,
-		copy_dispatch_prologue(self, COPY_SHALLOW_HOOK_NAME, self, false, &copy_module, &copier)
+		copy_dispatch_prologue(self, COPY_SHALLOW_HOOK_NAME, self, false, &imported, &copier)
 	);
 
 	if (deferred != NULL) {
@@ -424,7 +345,12 @@ PyObject * Struct_copy(PyObject * const self, PyObject * const noargs) {
 	}
 
 	if (reduced != NULL) {
-		return copy_reconstruct(self, reduced, copy_module, Py_None);
+		return copy_reconstruct(
+			self,
+			reduced,
+			imported != NULL ? imported : borrowed_copy_module(type->struct_state),
+			Py_None
+		);
 	}
 
 	if (refused_until_created(type, "copy")) {

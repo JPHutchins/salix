@@ -68,11 +68,11 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 		return NULL;
 	}
 
-	PY_MOVABLE(copy_module, NULL);
+	PY_MOVABLE(imported, NULL);
 	PY_MOVABLE(copier, NULL);
 	PY_MOVABLE(
 		deferred,
-		copy_dispatch_prologue(self, COPY_DEEP_HOOK_NAME, memo, true, &copy_module, &copier)
+		copy_dispatch_prologue(self, COPY_DEEP_HOOK_NAME, memo, true, &imported, &copier)
 	);
 
 	if (deferred != NULL) {
@@ -97,7 +97,15 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 	}
 
 	if (reduced != NULL) {
-		PY_MOVABLE(reconstructed, copy_reconstruct(self, reduced, copy_module, memo));
+		PY_MOVABLE(
+			reconstructed,
+			copy_reconstruct(
+				self,
+				reduced,
+				imported != NULL ? imported : borrowed_copy_module(type->struct_state),
+				memo
+			)
+		);
 
 		if (
 			reconstructed == NULL ||
@@ -119,16 +127,25 @@ PyObject * Struct_deepcopy(PyObject * const self, PyObject * const memo) {
 		return py_move(&short_circuit);
 	}
 
-	PY_OWNED(
-		deepcopy,
-		PyObject_GetAttr(copy_module, type->struct_state->copy_cache[COPY_DEEPCOPY_NAME])
+	PyObject * const known = borrowed_while_copy_is_unchanged(
+		type->struct_state,
+		&type->struct_state->copy_deepcopy
 	);
+	PY_OWNED(
+		looked_up,
+		known == NULL ? PyObject_GetAttr(
+			imported != NULL ? imported : borrowed_copy_module(type->struct_state),
+			type->struct_state->copy_cache[COPY_DEEPCOPY_NAME]
+		) :
+		NULL
+	);
+	PyObject * const deepcopy = known != NULL ? known : looked_up;
 
 	if (deepcopy == NULL) {
 		return memo_failure(memo, key);
 	}
 
-	PY_OWNED(tables, deepcopy_tables(type->struct_state, deepcopy));
+	PyObject * const tables = borrowed_deepcopy_tables(type->struct_state, deepcopy);
 
 	if (tables == NULL) {
 		return memo_failure(memo, key);

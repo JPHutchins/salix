@@ -9,6 +9,7 @@ from itertools import islice
 
 import pytest
 from pairs import NAMED_WITH_USER_CODE, NAMED_WITHOUT_USER_CODE, LyingItems
+from platforms import printed_by_a_fresh_interpreter
 
 from salix import (
     Struct,
@@ -897,3 +898,57 @@ def test_threads_can_build_an_exception_whose_new_returns_the_same_instance() ->
             assert Shared(x=object(), y=object()).y is not None
 
     run_on_every_thread(work)
+
+
+@pytest.mark.parametrize("first_copies", ("while the copy module changes", "before the copy module changes"))
+def test_a_change_of_the_copy_module_is_seen_by_every_copy_that_starts_after_it(first_copies: str) -> None:
+    assert printed_by_a_fresh_interpreter(f"""
+        import copy
+        import threading
+        import salix
+
+        class Point(salix.Struct):
+            x: object
+
+        class Holder(salix.Struct):
+            x: object
+
+        def registered(value):
+            return str, ("registered",)
+
+        def deepcopy(value, memo=None):
+            return "changed"
+
+        def copies(point):
+            return [point.__copy__(), point.__deepcopy__({{}}), Holder([Point]).__deepcopy__({{}}).x == "changed"]
+
+        def read():
+            point = Point(1)
+            start.wait()
+            while not changed.is_set():
+                during.update(map(str, copies(point)))
+            after.append(copies(point))
+
+        if {first_copies == "before the copy module changes"}:
+            copies(Point(1))
+        start = threading.Barrier({THREADS})
+        changed = threading.Event()
+        during, after = set(), []
+        threads = [threading.Thread(target=read) for _ in range({THREADS - 1})]
+        for thread in threads:
+            thread.start()
+        start.wait()
+        real, table = copy.deepcopy, copy.dispatch_table
+        for _ in range(2000):
+            copy.deepcopy = deepcopy
+            copy.deepcopy = real
+            copy.dispatch_table = {{**table, Point: registered}}
+            copy.dispatch_table = table
+        copy.deepcopy = deepcopy
+        copy.dispatch_table = {{**table, Point: registered}}
+        changed.set()
+        for thread in threads:
+            thread.join()
+        print(after == [["registered", "registered", True]] * len(threads))
+        print(during - {{"Point(x=1)", "Point(x='changed')", "registered", "True", "False"}})
+    """).splitlines() == ["True", "set()"]

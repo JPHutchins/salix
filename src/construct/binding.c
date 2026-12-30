@@ -382,7 +382,10 @@ enum result fill_init_var_defaults(
 			return RESULT_ERROR;
 		}
 
-		PyObject * const value = struct_default_copy(type->struct_state, declared);
+		PyObject * const value = struct_default_copy(
+			(struct copy_request){.state = type->struct_state, .mirrors_deepcopy = true},
+			declared
+		);
 
 		if (value == NULL) {
 			return RESULT_ERROR;
@@ -539,7 +542,13 @@ enum result fill_defaults(
 			return RESULT_ERROR;
 		}
 
-		PY_MOVABLE(value, struct_default_copy(type->struct_state, declared));
+		PY_MOVABLE(
+			value,
+			struct_default_copy(
+				(struct copy_request){.state = type->struct_state, .mirrors_deepcopy = true},
+				declared
+			)
+		);
 
 		if (value == NULL || struct_kept_class(type_of_self, self) != RESULT_OK) {
 			return RESULT_ERROR;

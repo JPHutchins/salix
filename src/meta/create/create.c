@@ -212,7 +212,7 @@ PyObject * build_struct_class(
 		bases,
 		original_namespace,
 		request.options.kw_only,
-		state->missing
+		state
 	);
 
 	if (field_plan_failed(&plan)) {

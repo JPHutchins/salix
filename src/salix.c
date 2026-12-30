@@ -151,14 +151,14 @@ static void struct_free(void * const module) {
 		Py_CLEAR(state->copy_cache[i]);
 	}
 
-	Py_CLEAR(state->copy_module);
+	copy_module_forget(state);
 	Py_CLEAR(state->mixin_replace);
 	Py_CLEAR(state->frozen_instance_error);
 	Py_CLEAR(state->copyreg_module);
-	Py_CLEAR(state->deepcopy_tables);
+	unpublish(&state->deepcopy_tables);
+	unpublish(&state->default_deepcopy);
 	Py_CLEAR(state->missing);
 	Py_CLEAR(state->empty_metadata);
-	defaults_free();
 
 	Py_CLEAR(state->handoff_attempt);
 	Py_CLEAR(state->handoff_declined);

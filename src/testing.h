@@ -20,6 +20,7 @@ PyObject * testing_frozen_empty_instance(void);
 void class_tests(void);
 void comparison_tests(void);
 void construct_tests(void);
+void copy_module_tests(void);
 void copy_tests(void);
 void count_by_tests(void);
 void deepcopy_tests(void);
