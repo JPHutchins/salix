@@ -7,6 +7,7 @@ import sysconfig
 import threading
 import time
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from itertools import islice
 from typing import Any
 
@@ -907,6 +908,11 @@ def test_threads_can_build_an_exception_whose_new_returns_the_same_instance() ->
     run_on_every_thread(work)
 
 
+class Counted:
+    def __deepcopy__(self, memo: dict[int, object]) -> "Counted":
+        return Counted()
+
+
 def shared_exception(
     base_name: str,
     names: tuple[str, ...],
@@ -938,6 +944,17 @@ def shared_exception(
     return cls, built
 
 
+def init_that_ignores_its_arguments(
+    self: object, *arguments: object, **keywords: object
+) -> None:
+    pass
+
+
+def delete_if_set(owner: object, name: str) -> None:
+    with suppress(AttributeError):
+        delattr(owner, name)
+
+
 def test_threads_can_build_a_group_whose_new_returns_the_same_instance() -> None:
     cls, built = shared_exception(
         "ExceptionGroup", ("message", "exceptions"), ("m", [ValueError()])
@@ -951,6 +968,42 @@ def test_threads_can_build_a_group_whose_new_returns_the_same_instance() -> None
     run_on_every_thread(work)
 
     assert built.args == (built.message, built.exceptions)
+
+
+def test_threads_can_delete_a_field_of_an_exception_that_others_build() -> None:
+    cls, built = shared_exception("ValueError", ("x", "y"), (1, 2))
+
+    def build() -> None:
+        for _ in range(ITERATIONS * 5):
+            with suppress(TypeError):
+                assert len(cls(object(), object()).args) <= 2
+
+    def delete() -> None:
+        for _ in range(ITERATIONS * 5):
+            delete_if_set(built, "y")
+
+    run_in_roles((build, delete))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"__init__": init_that_ignores_its_arguments}],
+    ids=["fields", "own_init"],
+)
+def test_threads_that_fill_the_same_default_leak_none(body: dict[str, object]) -> None:
+    cls, built = shared_exception(
+        "ValueError", ("x", "y"), (1,), x=1, y=[Counted()], **body
+    )
+
+    def work() -> None:
+        for _ in range(ITERATIONS):
+            delete_if_set(built, "y")
+            cls(1)
+
+    run_on_every_thread(work)
+    gc.collect()
+
+    assert sum(type(tracked) is Counted for tracked in gc.get_objects()) <= 2
 
 
 @pytest.mark.parametrize("first_copies", ("while the copy module changes", "before the copy module changes"))

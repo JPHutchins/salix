@@ -367,33 +367,39 @@ enum result set_exception_args_from_fields(
 		return RESULT_OK;
 	}
 
+	PY_MOVABLE(args, NULL);
+	bool made = false;
+
+	STRUCT_BEGIN_CRITICAL_SECTION(self);
+
 	Py_ssize_t const bound_count = (
 		allocating_collects ? field_count :
 		bound_field_prefix(type, self, field_count)
 	);
-	PY_MOVABLE(args, PyTuple_New(bound_count));
 
-	if (args == NULL) {
-		return RESULT_ERROR;
-	}
+	args = PyTuple_New(bound_count);
 
-	STRUCT_BEGIN_CRITICAL_SECTION(self);
-
-	for (Py_ssize_t i = 0; i < bound_count; ++i) {
+	for (Py_ssize_t i = 0; args != NULL && i < bound_count; ++i) {
 		PyObject * const value = *struct_slot(type, self, i);
 
 		if (allocating_collects && value == NULL) {
-			PY_MOVABLE(bound, PyTuple_GetSlice(args, 0, i));
+			Py_SETREF(args, PyTuple_GetSlice(args, 0, i));
 
-			return bound == NULL ? RESULT_ERROR : store_exception_args(self, py_move(&bound));
+			break;
 		}
 
 		PyTuple_SET_ITEM(args, i, Py_NewRef(value));
 	}
 
+	made = args != NULL;
+
+	if (made) {
+		swap_places(&((PyBaseExceptionObject *) self)->args, &args);
+	}
+
 	STRUCT_END_CRITICAL_SECTION();
 
-	return store_exception_args(self, py_move(&args));
+	return made ? derive_members_string(self) : RESULT_ERROR;
 }
 
 enum result bind_over_new(

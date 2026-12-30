@@ -297,9 +297,10 @@ PyObject * Struct_vectorcall(
 		}
 	}
 
+	bool const made_by_own_new = has_own_new(python_class) && !fallback_allocated;
 	enum result bound = RESULT_OK;
 
-	if (has_own_new(python_class) && !fallback_allocated) {
+	if (made_by_own_new) {
 		bound = bind_over_new(type, self, arguments, positional_count, keyword_names);
 	} else {
 		bind_positional(type, self, arguments, positional_count, !fallback_allocated);
@@ -309,7 +310,14 @@ PyObject * Struct_vectorcall(
 		}
 	}
 
-	if (bound != RESULT_OK || fill_defaults(type, self, true) != RESULT_OK) {
+	if (
+		bound != RESULT_OK ||
+		(
+				made_by_own_new ? fill_defaults_of_shared(type, self, true) :
+				fill_defaults(type, self, true)
+			) !=
+			RESULT_OK
+	) {
 		return NULL;
 	}
 
@@ -435,7 +443,12 @@ int Struct_init_wrapper(
 	StructType * const type = (StructType *) Py_TYPE(self);
 	PyTypeObject * const cls = &type->heap_type.ht_type;
 
-	if (fill_defaults(type, self, false) != RESULT_OK) {
+	enum result const filled = (
+		is_exception_struct(cls) ? fill_defaults_of_shared(type, self, false) :
+		fill_defaults(type, self, false)
+	);
+
+	if (filled != RESULT_OK) {
 		return -1;
 	}
 
