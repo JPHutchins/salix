@@ -11,6 +11,62 @@ static PyObject * optional_table(PyObject * const copy_module, char const * cons
 	return found != NULL || PyErr_Occurred() ? found : Py_NewRef(Py_None);
 }
 
+#ifdef SALIX_AVOIDS_THE_LOCK_OF_ATOMIC_TYPES
+enum { VALUE_TYPE_COUNT = 6, NOT_EVERY_VALUE_TYPE = -1 };
+
+static bool is_value_type(PyObject * cls);
+
+static bool known_to_be_atomic(PyObject * const tables, PyObject * const cls) {
+	if (!is_value_type(cls)) {
+		return false;
+	}
+
+	Py_ssize_t const count = PyLong_AsSsize_t(PyTuple_GET_ITEM(tables, DEEPCOPY_ATOMIC_TYPE_COUNT));
+
+	return (
+		count != NOT_EVERY_VALUE_TYPE &&
+		PySet_GET_SIZE(PyTuple_GET_ITEM(tables, DEEPCOPY_ATOMIC_TYPES)) == count
+	);
+}
+
+static PyObject * atomic_type_count(PyObject * const atomic_types) {
+	PY_OWNED(
+		listed,
+		PySet_CheckExact(atomic_types) ? PySequence_List(atomic_types) : PyList_New(0)
+	);
+
+	if (listed == NULL) {
+		return NULL;
+	}
+
+	Py_ssize_t value_types = 0;
+
+	for (Py_ssize_t i = 0; i < PyList_GET_SIZE(listed); i += 1) {
+		value_types += is_value_type(PyList_GET_ITEM(listed, i));
+	}
+
+	return PyLong_FromSsize_t(
+		value_types == VALUE_TYPE_COUNT ? PyList_GET_SIZE(listed) :
+		NOT_EVERY_VALUE_TYPE
+	);
+}
+
+static bool is_value_type(PyObject * const cls) {
+	return (
+		cls == (PyObject *) &PyLong_Type ||
+		cls == (PyObject *) &PyUnicode_Type ||
+		cls == (PyObject *) &PyFloat_Type ||
+		cls == (PyObject *) &PyBool_Type ||
+		cls == (PyObject *) &PyBytes_Type ||
+		cls == (PyObject *) Py_TYPE(Py_None)
+	);
+}
+#else
+static bool known_to_be_atomic(PyObject * const tables, PyObject * const cls) {
+	return false;
+}
+#endif
+
 static PyObject * deepcopy_tables_build(PyObject * const copy_module, PyObject * const deepcopy) {
 	static char const * const names[] = {
 		[DEEPCOPY_DISPATCH] = "_deepcopy_dispatch",
@@ -37,6 +93,17 @@ static PyObject * deepcopy_tables_build(PyObject * const copy_module, PyObject *
 	}
 
 	PyObject * const atomic_types = PyTuple_GET_ITEM(tables, DEEPCOPY_ATOMIC_TYPES);
+
+#ifdef SALIX_AVOIDS_THE_LOCK_OF_ATOMIC_TYPES
+	PyObject * const count = atomic_type_count(atomic_types);
+
+	if (count == NULL) {
+		return NULL;
+	}
+
+	PyTuple_SET_ITEM(tables, DEEPCOPY_ATOMIC_TYPE_COUNT, count);
+#endif
+
 	PyObject * const list_copier = PyTuple_GET_ITEM(tables, DEEPCOPY_LIST);
 	PyObject * const list_copier_defaults = (
 		PyFunction_Check(list_copier) ? PyFunction_GET_DEFAULTS(list_copier) :
@@ -107,6 +174,11 @@ static enum result keep_alive(PyObject * const memo, PyObject * const original) 
 
 enum deep_route route_of(PyObject * const tables, PyObject * const value) {
 	PY_OWNED(cls, Py_NewRef((PyObject *) Py_TYPE(value)));
+
+	if (known_to_be_atomic(tables, cls)) {
+		return DEEP_ROUTE_ATOMIC;
+	}
+
 	PyObject * const atomic_types = PyTuple_GET_ITEM(tables, DEEPCOPY_ATOMIC_TYPES);
 	int const atomic = atomic_types != Py_None ? PySet_Contains(atomic_types, cls) : 0;
 
