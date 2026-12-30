@@ -1,6 +1,7 @@
 import copy
 import gc
 import sys
+from collections import OrderedDict  # noqa: F401
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
@@ -93,7 +94,9 @@ def empty_the_free_lists(kept: list[object], count: int) -> None:
             kept.append((None,) * size)
 
 
-def dict_given_to_an_own_init(change: str, base: type = object) -> Scenario:
+def dict_given_to_an_own_init(
+    change: str, base: type = object, kind: type[dict[str, object]] = dict
+) -> Scenario:
     names = ["message", "exceptions", *MORE_THAN_A_FREE_TUPLE]
     owner = struct_class(
         "Owner",
@@ -101,12 +104,39 @@ def dict_given_to_an_own_init(change: str, base: type = object) -> Scenario:
         names,
         __init__=own_init(names),
     )
-    values: dict[str, object] = {name: fresh(name) for name in names} | {"exceptions": [ValueError(1)]}
+    values = kind({name: fresh(name) for name in names} | {"exceptions": [ValueError(1)]})
 
     return Scenario(
         lambda: from_mapping(owner, values),
         values.clear if change == "clear" else lambda: values.update(GROWN),
         lambda built: sorted({getattr(built, name) == "absent" for name in names}),
+    )
+
+
+def group_whose_own_init_compares(change: str, kind: type[dict[str, object]] = dict) -> Scenario:
+    names = ["message", "exceptions", *MORE_THAN_A_FREE_TUPLE]
+
+    def __init__(self: Any, **given: object) -> None:
+        self.message = str(sorted(name for name in names if getattr(self, name) != given.get(name, "absent")))
+
+    owner = struct_class(
+        "Owner",
+        (sys.modules["builtins"].ExceptionGroup, Struct),
+        names,
+        __init__=__init__,
+        **(dict.fromkeys(names, "absent") | {"exceptions": ()}),
+    )
+    values = kind({name: fresh(name) for name in names} | {"exceptions": (ValueError(1),)})
+
+    def clear() -> None:
+        kept = values["exceptions"]
+        values.clear()
+        values["exceptions"] = kept
+
+    return Scenario(
+        lambda: from_mapping(owner, values),
+        clear if change == "clear" else lambda: values.update(dict.fromkeys(MORE_THAN_A_FREE_TUPLE, "new")),
+        lambda built: built.message,
     )
 
 

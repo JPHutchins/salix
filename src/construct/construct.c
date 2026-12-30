@@ -6,6 +6,7 @@
 #include "../types.h"
 
 static bool has_own_new(PyTypeObject * cls);
+static PyObject * dict_to_read(StructType const * type, PyObject * values);
 
 static PyObject * interned_value(StructType const * const type, bool const no_arguments) {
 	PyObject * const singleton = type->struct_singleton;
@@ -535,7 +536,7 @@ PyObject * Struct_from_mapping(
 		return NULL;
 	}
 
-	PY_OWNED(dict_values, PyDict_Check(values) ? dict_safe_to_read_unlocked(values) : NULL);
+	PY_OWNED(dict_values, PyDict_Check(values) ? dict_to_read(type, values) : NULL);
 
 	if (dict_values == NULL && PyErr_Occurred()) {
 		return NULL;
@@ -594,14 +595,8 @@ PyObject * Struct_from_mapping(
 	PY_MOVABLE(init_keywords, NULL);
 
 	if (type->struct_own_init && !type->struct_family_owned) {
-		bool const copies = allocating_collects && Py_TYPE(values)->tp_iter == PyDict_Type.tp_iter;
-
 		if (dict_values != NULL) {
-			init_keywords = copies ? dict_copy(dict_values) : Py_NewRef(dict_values);
-
-			if (init_keywords == NULL) {
-				return NULL;
-			}
+			init_keywords = Py_NewRef(dict_values);
 		} else {
 			init_keywords = PyDict_New();
 
@@ -786,4 +781,18 @@ PyObject * Struct_from_mapping(
 	}
 
 	return py_move(&built);
+}
+
+static PyObject * dict_to_read(StructType const * const type, PyObject * const values) {
+#ifndef Py_GIL_DISABLED
+	if (
+		type->struct_own_init &&
+		!type->struct_family_owned &&
+		(allocating_collects || type->struct_group_family)
+	) {
+		return dict_copy_as_stored(values);
+	}
+#endif
+
+	return dict_safe_to_read_unlocked(values);
 }
