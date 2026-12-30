@@ -1,0 +1,7 @@
+{
+  "walking": "^(Node|Tree)\\.traverse_(preorder|postorder|leaves|internal|levelorder|inorder|ancestors) ",
+  "building nodes": "^Node\\.(__init__|add_child) ",
+  "ordering by distance": "\\.traverse_rootdistorder ",
+  "making the tree of the test": "^newick ",
+  "reading the text": "^read_tree_newick "
+}

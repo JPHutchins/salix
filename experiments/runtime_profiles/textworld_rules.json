@@ -1,0 +1,7 @@
+{
+  "ordering records": "^(Variable|Proposition|Signature|Placeholder|Predicate)\\.__lt__ |^_(lt|gt|le|ge)_from_",
+  "comparing records": "^(Variable|Proposition|Signature|Placeholder|Predicate|Action|Rule)\\.__eq__ ",
+  "hashing records": "^(Variable|Proposition|Signature|Placeholder|Predicate|Action|Rule)\\.__hash__ ",
+  "building records": "^(Variable|Proposition|Signature|Placeholder|Predicate|Action|Rule)\\.__init__ |^with_metaclass|mementos",
+  "imports": "^_find_and_load "
+}
