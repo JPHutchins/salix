@@ -27,6 +27,9 @@ def test_a_base_that_is_no_class_is_refused_when_a_metaclass_drops_it(metaclass_
     ("odd_build", "answer"),
     (
         ("a_comparison_holds_the_name", "Renamed [True]"),
+        ("a_build_holds_the_metaclass_of_a_base", "Built [True]"),
+        ("a_build_holds_the_metaclass_that_python_hands_it", "Built [True]"),
+        ("a_refusal_holds_the_metaclass_that_python_hands_over", "TypeError: bases must be types [True]"),
     ),
 )
 def test_a_class_build_holds_what_user_code_drops(odd_build: str, answer: str) -> None:

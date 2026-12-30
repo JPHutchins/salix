@@ -131,6 +131,8 @@ PyObject * StructMeta_new(
 		return NULL;
 	}
 
+	PY_OWNED(held_metatype, Py_NewRef((PyObject *) metatype));
+
 	if (!every_base_is_a_class(bases)) {
 		PY_OWNED(built_without_them, PyType_Type.tp_new(metatype, args, keywords));
 
