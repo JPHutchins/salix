@@ -129,9 +129,9 @@ BUILT_IN_EXCEPTIONS = tuple(
 
 def refusal_naming(exception_name: str) -> str:
     return (
-        f"a struct with fields cannot extend {exception_name} without an __init__ of its own: "
-        f"{exception_name} takes the constructor's arguments and the fields never receive them; "
-        "define __init__ and set the fields with set_field"
+        f"a struct with fields cannot leave its construction to {exception_name}.__init__: "
+        "it takes the constructor's arguments and the fields never receive them; "
+        "define __init__ in Python and set the fields with set_field"
     )
 
 

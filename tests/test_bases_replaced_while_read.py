@@ -39,7 +39,7 @@ print_whether_a_class_build_holds_the_bases({setter!r})
         ("the search for the type that constructs", "Built"),
         (
             "the type that constructs",
-            "a struct with fields cannot extend _struct.Struct without an __init__ of its own",
+            "a struct with fields cannot leave its construction to _struct.Struct.__init__",
         ),
         ("the search for a __new__", "Built"),
         (

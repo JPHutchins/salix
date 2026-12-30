@@ -45,9 +45,9 @@ def ordered(built_in: type, struct_first: bool) -> tuple[type, type]:
 
 def refusal_naming(name: str) -> str:
     return (
-        f"a struct with fields cannot extend {name} without an __init__ of its own: "
-        f"{name} takes the constructor's arguments and the fields never receive them; "
-        "define __init__ and set the fields with set_field"
+        f"a struct with fields cannot leave its construction to {name}.__init__: "
+        "it takes the constructor's arguments and the fields never receive them; "
+        "define __init__ in Python and set the fields with set_field"
     )
 
 
@@ -198,7 +198,7 @@ def test_restoring_the_object_init_is_refused(built_in: type) -> None:
 @EACH_BUILT_IN
 def test_a_refused_class_leaves_nothing_behind(built_in: type, struct_first: bool) -> None:
     def refuse() -> None:
-        with pytest.raises(TypeError, match="a struct with fields cannot extend"):
+        with pytest.raises(TypeError, match="a struct with fields cannot leave its construction to"):
 
             class LeftBehind(*ordered(built_in, struct_first)):
                 x: int
@@ -340,6 +340,81 @@ def test_a_field_beside_a_borrowed_exception_init_is_refused() -> None:
     assert [str(plain.value), str(raised.value)] == [refusal_naming("OSError")] * 2
 
 
+def with_the_init_in_the_body(
+    exception: type[BaseException], init: object, namespace: dict[str, object]
+) -> type[Struct]:
+    return type(Struct)("Built", (Struct, exception), {**namespace, "__init__": init})
+
+
+def with_the_init_on_an_exception_behind(
+    exception: type[BaseException], init: object, namespace: dict[str, object]
+) -> type[Struct]:
+    return type(Struct)("Built", (Struct, type("Mine", (exception,), {"__init__": init})), namespace)
+
+
+def with_the_init_on_a_struct_without_fields(
+    exception: type[BaseException], init: object, namespace: dict[str, object]
+) -> type[Struct]:
+    return type(Struct)("Built", (with_the_init_in_the_body(exception, init, {}),), namespace)
+
+
+EACH_SOURCE_OF_THE_INIT = pytest.mark.parametrize(
+    "build",
+    [
+        with_the_init_in_the_body,
+        with_the_init_on_an_exception_behind,
+        with_the_init_on_a_struct_without_fields,
+    ],
+)
+
+
+@EACH_SOURCE_OF_THE_INIT
+@pytest.mark.parametrize("default", [{}, {"x": 1}], ids=["required", "defaulted"])
+@pytest.mark.parametrize(
+    ("exception", "init"),
+    [
+        (OSError, OSError.__init__),
+        (OSError, BaseException.__init__),
+        (ImportError, ImportError.__init__),
+        (ValueError, ValueError.__init__),
+        (ValueError, Exception.__init__),
+        (ValueError, OSError.__init__),
+        (ValueError, dict.__init__),
+        *(
+            [
+                (builtins.ExceptionGroup, builtins.ExceptionGroup.__init__),
+                (builtins.ExceptionGroup, BaseException.__init__),
+            ]
+            if sys.version_info >= (3, 11)
+            else []
+        ),
+    ],
+    ids=lambda value: value.__name__ if isinstance(value, type) else value.__objclass__.__name__,
+)
+def test_a_field_on_an_exception_with_an_assigned_built_in_init_is_refused(
+    exception: type[BaseException],
+    init: types.WrapperDescriptorType,
+    default: dict[str, object],
+    build: Callable[[type[BaseException], object, dict[str, object]], type[Struct]],
+) -> None:
+    with pytest.raises(TypeError) as refused:
+        build(exception, init, {"__annotations__": {"x": int}, **default})
+
+    assert str(refused.value) == refusal_naming(init.__objclass__.__name__)
+
+
+@EACH_SOURCE_OF_THE_INIT
+@pytest.mark.parametrize("exception", [OSError, ValueError])
+def test_a_field_on_an_exception_with_an_assigned_python_init_is_left_to_it(
+    exception: type[BaseException],
+    build: Callable[[type[BaseException], object, dict[str, object]], type[Struct]],
+) -> None:
+    def init(self: Struct, x: int) -> None:
+        set_field(self, "x", x + 1)
+
+    assert build(exception, init, {"__annotations__": {"x": int}})(7).x == 8
+
+
 class InitFromABase(BorrowedInit, OSError, Struct, frozen=False):
     pass
 
@@ -364,17 +439,6 @@ def test_an_exception_with_a_borrowed_init_keeps_what_it_stores(
         "gone",
         "assigned",
     )
-
-
-def test_an_exception_with_a_borrowed_init_takes_the_given_field() -> None:
-    class Defaulted(OSError, Struct, frozen=False):
-        x: int = 1
-        __init__ = OSError.__init__
-
-    replaced = replace(Defaulted(2, "gone"), x=9)
-
-    assert (replaced.x, replaced.args, replaced.errno) == (9, (2, "gone"), 2)
-    assert from_mapping(Defaulted, {"x": 4}).x == 4
 
 
 def test_an_own_new_beside_a_borrowed_init_takes_the_fields() -> None:
@@ -416,16 +480,6 @@ def test_the_init_of_another_exception_is_not_replaced() -> None:
 
     with pytest.raises(TypeError, match="requires a 'OSError' object but received a 'Misfitted'"):
         replace(Misfitted.__new__(Misfitted))
-
-
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
-def test_a_group_with_a_borrowed_init_is_not_built_from_a_mapping() -> None:
-    class Group(builtins.ExceptionGroup, Struct):
-        x: int = 1
-        __init__ = builtins.BaseExceptionGroup.__init__
-
-    with pytest.raises(TypeError, match=r"Group\(\) takes no keyword arguments"):
-        from_mapping(Group, {"x": 4})
 
 
 @pytest.mark.parametrize("built_in", [ImportError, OSError])

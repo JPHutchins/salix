@@ -60,6 +60,15 @@ class Misfitted(ValueError, Struct, frozen=False):
     __init__ = OSError.__init__
 
 
+class Reassigned(OSError, Struct, frozen=False):
+    __init__ = OSError.__init__
+
+
+class Restored(ValueError, Struct, frozen=False):
+    x: int
+    __init__ = object.__init__
+
+
 class Builder(Protocol):
     def build(self) -> object: ...
 
@@ -92,6 +101,8 @@ result = {
     "foreign": Foreign,
     "raised_broadly": RaisedBroadly,
     "misfitted": Misfitted,
+    "reassigned": Reassigned,
+    "restored": Restored,
     "protocol_placeholder": Built,
     "protocol_subclass": BuiltSubclass,
     "authored_namespace": {"__init__": init},

@@ -22,10 +22,9 @@ enum result refuse_dropped_fields(
 
 	PyErr_Format(
 		PyExc_TypeError,
-		"a struct with fields cannot extend %.200s without an __init__ of its own: "
-		"%.200s takes the constructor's arguments and the fields never receive them; "
-		"define __init__ and set the fields with set_field",
-		constructing->tp_name,
+		"a struct with fields cannot leave its construction to %.200s.__init__: "
+		"it takes the constructor's arguments and the fields never receive them; "
+		"define __init__ in Python and set the fields with set_field",
 		constructing->tp_name
 	);
 
@@ -166,7 +165,7 @@ struct constructing constructing_type(PyTypeObject * const cls, PyObject * const
 		PyTypeObject * const native = native_init_type(entry);
 
 		return (struct constructing){
-			.type = PyType_FastSubclass(entry, Py_TPFLAGS_BASE_EXC_SUBCLASS) ? NULL : native,
+			.type = native,
 			.exception_family = (
 				native != NULL &&
 				PyType_FastSubclass(native, Py_TPFLAGS_BASE_EXC_SUBCLASS) &&
@@ -229,6 +228,10 @@ static char const owners_source[] = {
 #	if PY_VERSION_HEX >= 0x030B0000
 static char const groups_source[] = {
 #		embed "../../../tests/c/fixtures/install/groups.py" suffix(, '\0')
+};
+
+static char const borrowing_groups_source[] = {
+#		embed "../../../tests/c/fixtures/install/borrowing_groups.py" suffix(, '\0')
 };
 #	endif
 
@@ -303,6 +306,17 @@ static void test_a_built_in_type_with_its_own_init_owns_the_construction(void) {
 	Py_DECREF(owners);
 }
 
+static void test_the_assigned_init_of_an_exception_owns_the_construction(void) {
+	PyObject * const owners = testing_evaluate(owners_source);
+
+	TEST_ASSERT_EQUAL_PTR(PyExc_OSError, constructed_by(owners, "reassigned"));
+	TEST_ASSERT_EQUAL_PTR(PyExc_OSError, constructed_by(owners, "misfitted"));
+	TEST_ASSERT_NULL(constructed_by(owners, "restored"));
+	TEST_ASSERT_TRUE(((StructType *) testing_entry(owners, "reassigned"))->struct_family_owned);
+
+	Py_DECREF(owners);
+}
+
 static void test_the_init_of_an_exception_owns_the_family_of_its_subclasses_only(void) {
 	PyObject * const owners = testing_evaluate(owners_source);
 
@@ -327,6 +341,18 @@ static void test_a_group_family_is_found_in_the_mro(void) {
 	Py_DECREF(grouped);
 	Py_DECREF(owners);
 }
+
+static void test_a_group_with_a_borrowed_init_owns_no_family(void) {
+	PyObject * const borrowing = testing_evaluate(borrowing_groups_source);
+
+	TEST_ASSERT_EQUAL_PTR(
+		PyExc_BaseExceptionGroup,
+		constructing_type((PyTypeObject *) borrowing, ((PyTypeObject *) borrowing)->tp_mro).type
+	);
+	TEST_ASSERT_FALSE(((StructType *) borrowing)->struct_family_owned);
+
+	Py_DECREF(borrowing);
+}
 #	endif
 
 void init_owner_tests(void) {
@@ -337,9 +363,11 @@ void init_owner_tests(void) {
 	RUN_TEST(test_the_class_body_answers_while_the_type_is_built);
 	RUN_TEST(test_an_exception_family_with_its_own_init_owns_the_construction);
 	RUN_TEST(test_a_built_in_type_with_its_own_init_owns_the_construction);
+	RUN_TEST(test_the_assigned_init_of_an_exception_owns_the_construction);
 	RUN_TEST(test_the_init_of_an_exception_owns_the_family_of_its_subclasses_only);
 #	if PY_VERSION_HEX >= 0x030B0000
 	RUN_TEST(test_a_group_family_is_found_in_the_mro);
+	RUN_TEST(test_a_group_with_a_borrowed_init_owns_no_family);
 #	endif
 }
 
