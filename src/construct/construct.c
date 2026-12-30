@@ -327,7 +327,7 @@ PyObject * Struct_vectorcall(
 		if (type->struct_message_index < 0) {
 			group_msg_fallback = (
 				positional_count > 0 ? PyObject_Str(arguments[0]) :
-				explicit_count > 0 ? PyObject_Str(*struct_slot(type, self, 0)) :
+				explicit_count > 0 ? field_text(type, self, 0) :
 				PyUnicode_FromString("")
 			);
 		}

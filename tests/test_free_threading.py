@@ -1,3 +1,4 @@
+import builtins
 import copy
 import gc
 import operator
@@ -7,6 +8,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from itertools import islice
+from typing import Any
 
 import pytest
 from pairs import NAMED_WITH_USER_CODE, NAMED_WITHOUT_USER_CODE, LyingItems
@@ -903,6 +905,52 @@ def test_threads_can_build_an_exception_whose_new_returns_the_same_instance() ->
             assert Shared(x=object(), y=object()).y is not None
 
     run_on_every_thread(work)
+
+
+def shared_exception(
+    base_name: str,
+    names: tuple[str, ...],
+    arguments: tuple[object, ...],
+    **body: object,
+) -> tuple[Any, Any]:
+    base = getattr(builtins, base_name)
+    kept: list[BaseException] = []
+
+    def __new__(cls: type[BaseException], *_: object, **__: object) -> BaseException:
+        kept.extend([] if kept else [base.__new__(cls, *arguments)])
+
+        return kept[0]
+
+    cls = type(Struct)(
+        "Shared",
+        (base, Struct),
+        {
+            "__module__": __name__,
+            "__annotations__": dict.fromkeys(names, object),
+            "__new__": __new__,
+            **body,
+        },
+        frozen=False,
+    )
+    built = cls(*arguments[-len(names) :])
+    built.args = arguments
+
+    return cls, built
+
+
+def test_threads_can_build_a_group_whose_new_returns_the_same_instance() -> None:
+    cls, built = shared_exception(
+        "ExceptionGroup", ("message", "exceptions"), ("m", [ValueError()])
+    )
+
+    def work() -> None:
+        for i in range(ITERATIONS * 5):
+            cls("m" * (i + 1_000), [ValueError()])
+            cls(message="m" * (i + 1_000), exceptions=[ValueError()])
+
+    run_on_every_thread(work)
+
+    assert built.args == (built.message, built.exceptions)
 
 
 @pytest.mark.parametrize("first_copies", ("while the copy module changes", "before the copy module changes"))

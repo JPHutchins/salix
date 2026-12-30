@@ -113,6 +113,8 @@ enum result carry_group_members(
 );
 
 #if PY_VERSION_HEX >= 0x030B0000
+PyObject * field_text(StructType const * type, PyObject * self, Py_ssize_t index);
+
 enum result group_members_from_fields(StructType * type, PyObject * self, PyObject * msg_fallback);
 
 enum result store_group_args(StructType * type, PyObject * self, bool from_fields);

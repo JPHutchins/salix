@@ -8,6 +8,7 @@
 
 static Py_ssize_t extended_prefix(StructType const * type, Py_ssize_t prefix, PyObject * names);
 static enum result derive_members_string(PyObject * self);
+static void swap_places(PyObject * * first, PyObject * * second);
 #if PY_VERSION_HEX >= 0x030B0000
 static enum result store_args_from_member_fields(
 	StructType * type,
@@ -55,9 +56,7 @@ enum result group_members_from_fields(
 	PY_MOVABLE(msg, NULL);
 
 	if (type->struct_message_index >= 0) {
-		PY_OWNED(bound, Py_XNewRef(*struct_slot(type, self, type->struct_message_index)));
-
-		msg = bound != NULL ? PyObject_Str(bound) : PyUnicode_FromString("");
+		msg = field_text(type, self, type->struct_message_index);
 	} else if (msg_fallback != NULL) {
 		msg = msg_fallback;
 	} else {
@@ -71,7 +70,7 @@ enum result group_members_from_fields(
 	PY_MOVABLE(excs, NULL);
 
 	if (type->struct_exceptions_index >= 0) {
-		PyObject * const bound = *struct_slot(type, self, type->struct_exceptions_index);
+		PY_OWNED(bound, struct_slot_ref(type, self, type->struct_exceptions_index));
 
 		if (bound != NULL) {
 			excs = PyTuple_Check(bound) ? Py_NewRef(bound) : unshared_tuple(bound);
@@ -106,6 +105,16 @@ enum result group_members_from_fields(
 		store_args_from_member_fields(type, self, msg) != RESULT_OK ? RESULT_ERROR :
 		carry_group_members(type, self, msg, excs, NULL, NULL, NULL)
 	);
+}
+
+PyObject * field_text(
+	StructType const * const type,
+	PyObject * const self,
+	Py_ssize_t const index
+) {
+	PY_OWNED(value, struct_slot_ref(type, self, index));
+
+	return value != NULL ? PyObject_Str(value) : PyUnicode_FromString("");
 }
 #endif
 
@@ -174,14 +183,14 @@ static enum result store_exception_args(PyObject * const self, PyObject * const 
 	return derive_members_string(self);
 }
 
+static void swap_places(PyObject * * const first, PyObject * * const second) {
+	PyObject * const held = *first;
+	*first = *second;
+	*second = held;
+}
+
 PyObject * exception_args_of(PyObject * const self) {
-	PyObject * args;
-
-	STRUCT_BEGIN_CRITICAL_SECTION(self);
-	args = Py_XNewRef(((PyBaseExceptionObject *) self)->args);
-	STRUCT_END_CRITICAL_SECTION();
-
-	return args;
+	return locked_read(self, &((PyBaseExceptionObject *) self)->args);
 }
 
 static enum result derive_members_string(PyObject * const self) {
@@ -205,27 +214,28 @@ static enum result derive_members_string(PyObject * const self) {
 		return RESULT_OK;
 	}
 
-	PyObject * const given = (
-		type->struct_exceptions_index >= 0 ? *struct_slot(
+	PY_OWNED(given, (
+		type->struct_exceptions_index >= 0 ? struct_slot_ref(
 			type,
 			self,
 			type->struct_exceptions_index
 		) :
 		NULL
-	);
+	));
 	bool const given_is_custom = given != NULL && !PyList_Check(given) && !PyTuple_Check(given);
 
 	if (!given_is_custom && PyTuple_GET_SIZE(args) >= 2) {
 		return RESULT_OK;
 	}
 
-	PyObject * const members_string = PyObject_Repr(given != NULL ? given : group->excs);
+	PY_OWNED(members, given != NULL ? Py_NewRef(given) : locked_read(self, &group->excs));
+	PY_MOVABLE(members_string, PyObject_Repr(members));
 
 	if (members_string == NULL) {
 		return RESULT_ERROR;
 	}
 
-	Py_XSETREF(*excs_str_slot, members_string);
+	locked_fill(self, excs_str_slot, py_move(&members_string));
 #endif
 
 	return RESULT_OK;
@@ -254,11 +264,9 @@ enum result store_group_args(
 	bool const from_fields
 ) {
 	if (from_fields) {
-		return store_args_from_member_fields(
-			type,
-			self,
-			((PyBaseExceptionGroupObject *) self)->msg
-		);
+		PY_OWNED(msg, locked_read(self, &((PyBaseExceptionGroupObject *) self)->msg));
+
+		return store_args_from_member_fields(type, self, msg);
 	}
 
 	bool const has_message = type->struct_message_index >= 0;
@@ -299,6 +307,12 @@ static enum result store_args_from_member_fields(
 	PyObject * const self,
 	PyObject * const msg
 ) {
+	PY_MOVABLE(args, NULL);
+	bool nothing_to_pack = false;
+	bool packed = false;
+
+	STRUCT_BEGIN_CRITICAL_SECTION(self);
+
 	PyObject * const message = (
 		type->struct_message_index >= 0 ? *struct_slot(type, self, type->struct_message_index) :
 		NULL
@@ -313,21 +327,32 @@ static enum result store_args_from_member_fields(
 	);
 	PY_OWNED(held_message, held_if_allocating_collects(message));
 	PY_OWNED(held_exceptions, held_if_allocating_collects(exceptions));
-	PY_MOVABLE(packed, NULL);
 
 	if (message != NULL && exceptions != NULL) {
-		packed = PyTuple_Pack(2, message, exceptions);
+		args = PyTuple_Pack(2, message, exceptions);
 	} else if (message != NULL) {
-		packed = PyTuple_Pack(1, message);
+		args = PyTuple_Pack(1, message);
 	} else if (exceptions != NULL && type->struct_field_count >= 2) {
-		packed = PyTuple_Pack(2, msg, exceptions);
+		args = PyTuple_Pack(2, msg, exceptions);
 	} else if (exceptions != NULL) {
-		packed = PyTuple_Pack(1, exceptions);
+		args = PyTuple_Pack(1, exceptions);
 	} else {
-		return RESULT_OK;
+		nothing_to_pack = true;
 	}
 
-	return packed == NULL ? RESULT_ERROR : store_exception_args(self, py_move(&packed));
+	packed = args != NULL;
+
+	if (packed) {
+		swap_places(&((PyBaseExceptionObject *) self)->args, &args);
+	}
+
+	STRUCT_END_CRITICAL_SECTION();
+
+	return (
+		nothing_to_pack ? RESULT_OK :
+		packed ? derive_members_string(self) :
+		RESULT_ERROR
+	);
 }
 #endif
 
@@ -394,10 +419,7 @@ enum result bind_over_new(
 
 	for (Py_ssize_t i = 0; bound == RESULT_OK && i < type->struct_field_count; i += 1) {
 		if (*struct_slot(type, slots, i) != NULL) {
-			PyObject * const set_by_new = *struct_slot(type, self, i);
-
-			*struct_slot(type, self, i) = *struct_slot(type, slots, i);
-			*struct_slot(type, slots, i) = set_by_new;
+			swap_places(struct_slot(type, self, i), struct_slot(type, slots, i));
 		}
 	}
 

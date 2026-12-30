@@ -267,18 +267,40 @@ struct slot_pair {
 	PyObject * theirs;
 };
 
+static inline PyObject * locked_read(PyObject * const owner, PyObject * const * const place) {
+	PyObject * value;
+
+	STRUCT_BEGIN_CRITICAL_SECTION(owner);
+	value = Py_XNewRef(*place);
+	STRUCT_END_CRITICAL_SECTION();
+
+	return value;
+}
+
+static inline void locked_fill(
+	PyObject * const owner,
+	PyObject * * const place,
+	PyObject * const value
+) {
+	PyObject * unused = value;
+
+	STRUCT_BEGIN_CRITICAL_SECTION(owner);
+
+	if (*place == NULL) {
+		*place = py_move(&unused);
+	}
+
+	STRUCT_END_CRITICAL_SECTION();
+
+	Py_XDECREF(unused);
+}
+
 static inline PyObject * struct_slot_ref(
 	StructType const * const type,
 	PyObject * const self,
 	Py_ssize_t const index
 ) {
-	PyObject * value;
-
-	STRUCT_BEGIN_CRITICAL_SECTION(self);
-	value = Py_XNewRef(*struct_slot(type, self, index));
-	STRUCT_END_CRITICAL_SECTION();
-
-	return value;
+	return locked_read(self, struct_slot(type, self, index));
 }
 
 static inline struct slot_pair struct_differing_pair_ref_from(
