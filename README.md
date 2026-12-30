@@ -44,7 +44,7 @@ not `dataclasses.FrozenInstanceError`. A frozen exception still accepts
 `__traceback__`, `__cause__`, `__context__`, `__suppress_context__`, and
 `__notes__`, and one based on `AttributeError` also `name` and `obj`, which
 Python itself assigns, unless the name is one of its fields.
-A body-written `__init__` — inherited or not, and not `object.__init__` —
+A body-written `__init__` — inherited or not, and written in Python —
 replaces the field constructor; writing `object.__init__` back restores the
 generated one, and on a frozen struct the body fills fields with `set_field`
 (see Caching a computed value — the example there runs in `__post_init__`),
