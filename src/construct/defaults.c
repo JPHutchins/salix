@@ -13,7 +13,9 @@ static PyObject * borrowed_default_deepcopy(struct salix_state * state);
 static PyObject * copy_of_a_mutable_default(struct copy_request request, PyObject * declared);
 
 static PyObject * copy_declared(PyObject * const declared, PyObject * const seed) {
-	return PyObject_CallOneArg((PyObject *) Py_TYPE(declared), seed);
+	PY_OWNED(held_class, Py_NewRef((PyObject *) Py_TYPE(declared)));
+
+	return PyObject_CallOneArg(held_class, seed);
 }
 
 static PyObject * deep_copy_or_share(struct copy_request const request, PyObject * const declared) {
