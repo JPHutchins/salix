@@ -75,6 +75,9 @@ assert HttpError(404).status == 404
 assert HttpError(404).args == (404,)
 ```
 
+Where Python runs an `__init__` that stands behind such an exception, as it does
+for `TimeoutError` from 3.14 on, that one is responsible for the fields too.
+
 `__init__ = object.__init__` is accepted too: it restores the field constructor
 and leaves the exception's own attributes, such as `errno`, unset.
 

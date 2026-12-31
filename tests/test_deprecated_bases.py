@@ -9,7 +9,7 @@ from importlib.util import find_spec
 import pytest
 from platforms import printed_by_a_fresh_interpreter, starts_a_subprocess
 
-from salix import Struct, set_field
+from salix import Struct, from_mapping, replace, set_field
 
 DEPRECATIONS: tuple[type, ...] = tuple(
     {
@@ -126,6 +126,23 @@ def test_a_python_init_behind_a_deprecated_class_sets_the_field_where_python_run
     else:
         with pytest.raises(TypeError, match=r"cannot leave its construction to TimeoutError\.__init__"):
             type(Struct)("Refused", (old, Behind, Struct), namespace)
+
+
+@EACH_DEPRECATION
+def test_replace_and_from_mapping_keep_the_changes_behind_a_deprecated_class(deprecated: type) -> None:
+    class Behind(OSError):
+        def __init__(self, *arguments: object) -> None:
+            set_field(self, "x", 7)
+
+    old = directly(deprecated, TimeoutError)
+
+    if type("Plain", (old, Behind), {}).__init__ is not Behind.__init__:
+        pytest.skip("Python runs the __init__ of TimeoutError")
+
+    built = type(Struct)("Set", (old, Behind, Struct), {"__annotations__": {"x": int}})
+
+    assert replace(built(1), x=9).x == 9
+    assert from_mapping(built, {"x": 9}).x == 9
 
 
 def setting_the_field(built_in: type) -> Callable[..., object]:
