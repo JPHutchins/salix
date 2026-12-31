@@ -3,6 +3,7 @@
 #include "deepcopy.h"
 #include "../hidden_instance.h"
 #include "../mro.h"
+#include "../../locked_storage.h"
 #include "../../owned.h"
 #include "../../types.h"
 

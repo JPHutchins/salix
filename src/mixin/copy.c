@@ -5,6 +5,7 @@
 #include "hidden_instance.h"
 #include "mro.h"
 #include "../construct/construct.h"
+#include "../locked_storage.h"
 #include "../owned.h"
 #include "../result.h"
 #include "../types.h"

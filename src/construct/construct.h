@@ -73,6 +73,8 @@ enum result refuse_missing_parameters(
 	PyObject * post_init_arguments
 );
 
+PyObject * interned_value(StructType const * type, bool no_arguments);
+
 bool change_names_touch(
 	StructType * type,
 	PyObject * keyword_names,

@@ -1,6 +1,7 @@
 #include <Python.h>
 
 #include "compare.h"
+#include "locked_storage.h"
 #include "owned.h"
 #include "types.h"
 
