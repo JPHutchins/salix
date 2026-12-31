@@ -32,6 +32,7 @@ int main(void) {
 	deepcopy_tests();
 	exception_state_tests();
 	exceptions_tests();
+	explicit_fields_tests();
 	fields_tests();
 	flat_tuple_tests();
 	forms_tests();
