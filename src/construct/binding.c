@@ -1,6 +1,7 @@
 #include <Python.h>
 
 #include "construct.h"
+#include "../locked_storage.h"
 #include "../owned.h"
 #include "../result.h"
 #include "../types.h"

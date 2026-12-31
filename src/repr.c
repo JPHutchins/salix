@@ -1,5 +1,6 @@
 #include <Python.h>
 
+#include "locked_storage.h"
 #include "owned.h"
 #include "repr.h"
 #include "result.h"

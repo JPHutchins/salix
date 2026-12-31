@@ -4,6 +4,7 @@
 #include "exception_state.h"
 #include "deepcopy/deepcopy.h"
 #include "../construct/construct.h"
+#include "../locked_storage.h"
 #include "../owned.h"
 
 static enum result carry_member(

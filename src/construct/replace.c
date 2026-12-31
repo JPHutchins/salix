@@ -2,6 +2,7 @@
 
 #include "construct.h"
 #include "../mixin/exception_state.h"
+#include "../locked_storage.h"
 #include "../owned.h"
 #include "../result.h"
 #include "../types.h"

@@ -2,6 +2,7 @@
 #include <limits.h>
 
 #include "hash.h"
+#include "locked_storage.h"
 #include "owned.h"
 #include "types.h"
 

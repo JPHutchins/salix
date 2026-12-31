@@ -1,7 +1,9 @@
 #include <Python.h>
 
 #include "construct.h"
+#include "group_layout.h"
 #include "../meta/meta.h"
+#include "../locked_storage.h"
 #include "../owned.h"
 #include "../result.h"
 #include "../types.h"
