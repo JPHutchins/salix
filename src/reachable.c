@@ -31,7 +31,7 @@ PyObject * Struct_reachable(
 }
 
 static PyObject * reachable(PyObject * const successors, PyObject * const roots) {
-	PY_OWNED(held_successors, Py_NewRef(successors));
+	PY_OWNED(held_successors, function_ref_for_query(successors));
 	PY_OWNED(held_roots, Py_NewRef(roots));
 	PY_OWNED(seen, PySet_New(NULL));
 	BUFFER_OWNED(waiting);

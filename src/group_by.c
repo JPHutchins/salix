@@ -39,7 +39,7 @@ static PyObject * group_by(PyObject * const key, PyObject * const items) {
 }
 
 static PyObject * group_all(PyObject * const key, PyObject * const items) {
-	PY_OWNED(held_key, Py_NewRef(key));
+	PY_OWNED(held_key, function_ref_for_query(key));
 	PY_OWNED(held_items, Py_NewRef(items));
 	PY_OWNED(lists, PyDict_New());
 	PY_MOVABLE(unused_list, NULL);
