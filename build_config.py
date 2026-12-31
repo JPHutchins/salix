@@ -50,6 +50,8 @@ BUILD: Final = BuildConfig(
         "src/meta/install/install.c",
         "src/meta/install/init_owner.c",
         "src/meta/install/deprecated_new.c",
+        "src/meta/install/new_definer.c",
+        "src/meta/install/offsets.c",
         "src/meta/settle/settle.c",
         "src/meta/settle/mro.c",
         "src/meta/settle/comparison.c",
