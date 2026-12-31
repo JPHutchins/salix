@@ -8,6 +8,7 @@
 PyObject * Struct_copy(PyObject * self, PyObject * noargs);
 PyObject * Struct_reduce_ex(PyObject * self, PyObject * protocol);
 PyObject * Struct_setstate(PyObject * self, PyObject * state);
+PyObject * Struct_get_signature(PyObject * self, void * closure);
 PyObject * co_base_override(PyObject * self, PyObject * name);
 int copies_through_reduce(StructType * type);
 enum result pickle_cache_fill(struct salix_state * state);

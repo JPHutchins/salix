@@ -70,6 +70,7 @@ BUILD: Final = BuildConfig(
         "src/mixin/deepcopy/mirror.c",
         "src/mixin/deepcopy/fresh.c",
         "src/mixin/exception_attributes.c",
+        "src/mixin/signature.c",
         "src/mixin/pickle/cache.c",
         "src/mixin/pickle/reduce.c",
         "src/mixin/pickle/setstate.c",
