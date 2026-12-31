@@ -45,6 +45,8 @@ BUILD: Final = BuildConfig(
         "src/meta/meta.c",
         "src/meta/bases.c",
         "src/meta/namespace/namespace.c",
+        "src/meta/namespace/body_binding.c",
+        "src/meta/namespace/refusals.c",
         "src/meta/namespace/slots.c",
         "src/meta/create/create.c",
         "src/meta/create/handoff.c",
