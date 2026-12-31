@@ -33,6 +33,8 @@ BUILD: Final = BuildConfig(
         "src/construct/explicit_fields.c",
         "src/count_by.c",
         "src/fields/fields.c",
+        "src/fields/plan_parameters.c",
+        "src/fields/plan_defaults.c",
         "src/fields/inheritance.c",
         "src/fields/declarations.c",
         "src/fields/forms.c",

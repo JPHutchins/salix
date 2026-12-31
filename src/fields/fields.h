@@ -100,3 +100,9 @@ enum result append_declared(
 	PyObject * empty_extras,
 	bool class_keyword_only
 );
+struct field_plan plan_from_parameters(
+	struct parameter_lists const * parameters,
+	PyObject * new_names,
+	PyObject * default_by_name
+);
+enum result plan_defaults(struct field_plan * plan);
