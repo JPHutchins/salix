@@ -271,7 +271,7 @@ PyObject * copy_reconstruct(
 		return Py_NewRef(self);
 	}
 
-	PY_OWNED(tuple, PySequence_Tuple(reduced));
+	PY_OWNED(tuple, unshared_tuple(reduced));
 
 	if (tuple == NULL) {
 		return NULL;

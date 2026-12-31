@@ -417,6 +417,7 @@ enum result set_exception_args_from_fields(
 		PyObject * const value = *struct_slot(type, self, i);
 
 		if (allocating_collects && value == NULL) {
+			PyObject_GC_UnTrack(args);
 			Py_SETREF(args, PyTuple_GetSlice(args, 0, i));
 
 			break;

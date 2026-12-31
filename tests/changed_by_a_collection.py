@@ -1,6 +1,8 @@
 import copy
+import copyreg
 import gc
 import sys
+from collections import OrderedDict  # noqa: F401
 from collections.abc import Callable, Iterator
 from typing import Any, NamedTuple
 
@@ -93,7 +95,9 @@ def empty_the_free_lists(kept: list[object], count: int) -> None:
             kept.append((None,) * size)
 
 
-def dict_given_to_an_own_init(change: str, base: type = object) -> Scenario:
+def dict_given_to_an_own_init(
+    change: str, base: type = object, kind: type[dict[str, object]] = dict
+) -> Scenario:
     names = ["message", "exceptions", *MORE_THAN_A_FREE_TUPLE]
     owner = struct_class(
         "Owner",
@@ -101,12 +105,39 @@ def dict_given_to_an_own_init(change: str, base: type = object) -> Scenario:
         names,
         __init__=own_init(names),
     )
-    values: dict[str, object] = {name: fresh(name) for name in names} | {"exceptions": [ValueError(1)]}
+    values = kind({name: fresh(name) for name in names} | {"exceptions": [ValueError(1)]})
 
     return Scenario(
         lambda: from_mapping(owner, values),
         values.clear if change == "clear" else lambda: values.update(GROWN),
         lambda built: sorted({getattr(built, name) == "absent" for name in names}),
+    )
+
+
+def group_whose_own_init_compares(change: str, kind: type[dict[str, object]] = dict) -> Scenario:
+    names = ["message", "exceptions", *MORE_THAN_A_FREE_TUPLE]
+
+    def __init__(self: Any, **given: object) -> None:
+        self.message = str(sorted(name for name in names if getattr(self, name) != given.get(name, "absent")))
+
+    owner = struct_class(
+        "Owner",
+        (sys.modules["builtins"].ExceptionGroup, Struct),
+        names,
+        __init__=__init__,
+        **(dict.fromkeys(names, "absent") | {"exceptions": ()}),
+    )
+    values = kind({name: fresh(name) for name in names} | {"exceptions": (ValueError(1),)})
+
+    def clear() -> None:
+        kept = values["exceptions"]
+        values.clear()
+        values["exceptions"] = kept
+
+    return Scenario(
+        lambda: from_mapping(owner, values),
+        clear if change == "clear" else lambda: values.update(dict.fromkeys(MORE_THAN_A_FREE_TUPLE, "new")),
+        lambda built: built.message,
     )
 
 
@@ -122,6 +153,34 @@ def exception_whose_fields_are_deleted(how: str) -> Scenario:
     return Scenario(read[how], without(owner, "b"), lambda built: built.args)
 
 
+def exception_whose_unfinished_args_are_visible() -> Scenario:
+    given = [fresh(name) for name in "abcd"]
+    owner = struct_class("Many", (Exception, Struct), ["a", "b", "c", "d"])
+    delete = without(owner, "c")
+    unfinished: list[object] = []
+
+    def find_unfinished(phase: str, info: dict[str, int]) -> None:
+        unfinished.extend(
+            readable
+            for found in gc.get_objects()
+            if type(found) is tuple
+            for readable in [gc.get_referents(found)]
+            if len(readable) < len(found) and any(value is given[0] for value in readable)
+        )
+
+    def change() -> None:
+        delete()
+        gc.callbacks.append(find_unfinished)
+
+    def describe(built: BaseException) -> object:
+        if find_unfinished in gc.callbacks:
+            gc.callbacks.remove(find_unfinished)
+
+        return built.args, unfinished
+
+    return Scenario(lambda: owner(*given), change, describe)
+
+
 def group_whose_list_is_cleared(how: str) -> Scenario:
     owner = group_class()
     given = errors()
@@ -133,6 +192,21 @@ def group_whose_list_is_cleared(how: str) -> Scenario:
     }
 
     return Scenario(read[how], given.clear, lambda built: len(super(owner, built).exceptions))
+
+
+def group_whose_first_field_is_deleted() -> Scenario:
+    owner = struct_class(
+        "Group",
+        (sys.modules["builtins"].ExceptionGroup, Struct),
+        ["title", "exceptions", "extra"],
+        extra=CopiedInPython(),
+    )
+
+    return Scenario(
+        lambda: owner(title="given", exceptions=[ValueError(1)]),
+        without(owner, "title"),
+        lambda built: built.message,
+    )
 
 
 def group_whose_message_is_replaced() -> Scenario:
@@ -209,6 +283,18 @@ def instance_whose_dict_changes(how: str, change: str) -> Scenario:
     )
 
 
+def list_returned_by_reduce(how: str) -> Scenario:
+    reduced = [copyreg.__newobj__, (Listed,), None, iter([1, 2])]
+
+    source = struct_class("Reduced", (Struct,), ["a"], __reduce_ex__=lambda self, protocol: reduced)(1)
+    read: dict[str, Callable[[], object]] = {
+        "copy": lambda: copy.copy(source),
+        "deepcopy": lambda: copy.deepcopy(source),
+    }
+
+    return Scenario(read[how], reduced.clear, str)
+
+
 def default_dict_that_changes(change: str) -> Scenario:
     owner = struct_class("Defaulted", (Struct,), ["a"], a={str(index): index for index in range(30)})
     default = owner.__struct_defaults__[0]
@@ -217,6 +303,48 @@ def default_dict_that_changes(change: str) -> Scenario:
         owner,
         default.clear if change == "clear" else lambda: default.update(GROWN),
         lambda built: (len(built.a), len([*built.a])),
+    )
+
+
+def default_list_that_changes(change: str, kind: type[list[object]] = list) -> Scenario:
+    owner = struct_class("Defaulted", (Struct,), ["a"], a=kind(range(30)))
+    default = owner.__struct_defaults__[0]
+
+    return Scenario(
+        owner,
+        default.clear if change == "clear" else lambda: default.extend(GROWN),
+        lambda built: len([*built.a]),
+    )
+
+
+def default_dict_that_looks_empty(change: str) -> Scenario:
+    owner = struct_class("Defaulted", (Struct,), ["a"], a=DictThatLooksEmpty())
+    default = owner.__struct_defaults__[0]
+    default.update({str(index): index for index in range(30)})
+
+    return Scenario(
+        owner,
+        default.clear if change == "clear" else lambda: default.update(GROWN),
+        lambda built: [(len(copied), len([*copied])) for copied in built.a.given],
+    )
+
+
+def default_struct_whose_fields_are_deleted(*, frozen: bool) -> Scenario:
+    values = {"a": {1}, "b": {2}, "c": {3}}
+    inner = struct_class("Inner", (Struct,), [*values], frozen=frozen)
+    owner = struct_class("Defaulted", (Struct,), ["a"], a=inner(**values))
+
+    def change() -> None:
+        for found in gc.get_objects():
+            if type(found) is inner:
+                for name in values:
+                    if hasattr(found, name):
+                        vars(inner)[name].__delete__(found)
+
+    return Scenario(
+        owner,
+        change,
+        lambda built: [name for name, value in values.items() if getattr(built.a, name, value) != value],
     )
 
 
@@ -293,7 +421,9 @@ def group_class(**body: object) -> Any:
     )
 
 
-def struct_class(name: str, bases: tuple[type, ...], fields: list[str], **body: object) -> Any:
+def struct_class(
+    name: str, bases: tuple[type, ...], fields: list[str], *, frozen: bool = False, **body: object
+) -> Any:
     return type(Struct)(
         name,
         bases,
@@ -302,7 +432,7 @@ def struct_class(name: str, bases: tuple[type, ...], fields: list[str], **body: 
             "__annotations__": dict.fromkeys(fields, object),
             **body,
         },
-        frozen=False,
+        frozen=frozen,
     )
 
 
@@ -333,5 +463,27 @@ def fresh(text: str) -> str:
     return "".join([text] * 2)[len(text) :]
 
 
+class CopiedInPython:
+    def __deepcopy__(self, memo: object) -> "CopiedInPython":
+        return CopiedInPython()
+
+    def __hash__(self) -> int:
+        raise TypeError
+
+
 class Listed(list[object]):
     pass
+
+
+class ListThatLooksEmpty(list[object]):
+    def __len__(self) -> int:
+        return 0
+
+
+class DictThatLooksEmpty(dict[str, int]):
+    def __init__(self, *given: dict[str, int]) -> None:
+        super().__init__()
+        self.given = given
+
+    def __len__(self) -> int:
+        return 0

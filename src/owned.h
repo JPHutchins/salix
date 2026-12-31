@@ -68,6 +68,12 @@ static inline PyObject * dict_copy(PyObject * const dict) {
 	return PyDict_Copy(dict);
 }
 
+static inline PyObject * list_copy(PyObject * const list) {
+	COLLECTOR_PAUSED(was_enabled, PyList_GET_SIZE(list) > 0);
+
+	return PyList_GetSlice(list, 0, PY_SSIZE_T_MAX);
+}
+
 static inline PyObject * unshared_tuple(PyObject * const values) {
 	PY_OWNED(held, Py_NewRef(values));
 	COLLECTOR_PAUSED(was_enabled, PyList_CheckExact(values));
@@ -94,6 +100,73 @@ static inline void py_release_references(struct owned_references const * const o
 	if (!references_fit_on_the_stack(owned->count)) {
 		PyMem_Free((void *) owned->items);
 	}
+}
+
+static inline struct owned_references dict_entries(
+	PyObject * dict,
+	PyObject * on_the_stack[static REFERENCES_KEPT_ON_THE_STACK]
+);
+static inline PyObject * dict_of_entries(struct owned_references entries);
+
+static inline PyObject * dict_copy_as_stored(PyObject * const dict) {
+	if (Py_TYPE(dict)->tp_iter == PyDict_Type.tp_iter) {
+		return dict_copy(dict);
+	}
+
+	PY_MOVABLE(copied, PyDict_New());
+	Py_ssize_t position = 0;
+	PyObject * key = NULL;
+	PyObject * value = NULL;
+
+	while (copied != NULL && PyDict_Next(dict, &position, &key, &value)) {
+		if (!PyUnicode_CheckExact(key)) {
+			PyObject * on_the_stack[REFERENCES_KEPT_ON_THE_STACK];
+			PY_OWNED_REFERENCES(entries, dict_entries(dict, on_the_stack));
+
+			return entries.items != NULL ? dict_of_entries(entries) : PyErr_NoMemory();
+		}
+
+		if (PyDict_SetItem(copied, key, value) < 0) {
+			return NULL;
+		}
+	}
+
+	return py_move(&copied);
+}
+
+static inline struct owned_references dict_entries(
+	PyObject * const dict,
+	PyObject * on_the_stack[static const REFERENCES_KEPT_ON_THE_STACK]
+) {
+	PyObject * * const items = references_allocate(2 * PyDict_GET_SIZE(dict), on_the_stack);
+
+	if (items == NULL) {
+		return (struct owned_references){.items = NULL, .count = 0};
+	}
+
+	Py_ssize_t count = 0;
+	Py_ssize_t position = 0;
+	PyObject * key = NULL;
+	PyObject * value = NULL;
+
+	for (; PyDict_Next(dict, &position, &key, &value); count += 2) {
+		items[count] = Py_NewRef(key);
+		items[count + 1] = Py_NewRef(value);
+	}
+
+	return (struct owned_references){.items = items, .count = count};
+}
+
+static inline PyObject * dict_of_entries(struct owned_references const entries) {
+	PY_MOVABLE(copied, PyDict_New());
+
+	for (Py_ssize_t i = 0; copied != NULL && i < entries.count; i += 2) {
+		if (PyDict_SetItem(copied, entries.items[i], entries.items[i + 1]) < 0) {
+			return NULL;
+		}
+	}
+
+	return py_move(&copied);
 }
 
 static inline PyObject * optional_attribute(PyObject * const object, char const * const name) {

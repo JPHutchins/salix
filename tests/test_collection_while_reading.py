@@ -1,3 +1,4 @@
+import builtins
 import copy
 import gc
 import sys
@@ -11,6 +12,11 @@ from platforms import printed_by_a_fresh_interpreter, starts_a_subprocess
 from salix import Struct, field, from_mapping, replace, set_field
 
 has_exception_groups = pytest.mark.skipif(sys.version_info < (3, 11), reason="ExceptionGroup exists from 3.11")
+
+copies_the_stored_entries = pytest.mark.skipif(
+    bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
+    reason="a free-threaded build copies the dict through its own methods",
+)
 
 
 def outcomes(scenario: str) -> set[str]:
@@ -47,30 +53,112 @@ def test_a_dict_changed_by_a_collection_reaches_an_own_init_whole(base: str, cha
     }
 
 
-@pytest.mark.skipif(
-    bool(sysconfig.get_config_var("Py_GIL_DISABLED")),
-    reason="a free-threaded build copies the dict through its own methods",
-)
-def test_an_own_init_gets_what_a_dict_with_its_own_methods_stores() -> None:
-    class Filtered(dict[str, int]):
+@starts_a_subprocess
+@has_exception_groups
+@pytest.mark.parametrize("kind", ["dict", "changed.OrderedDict"])
+@pytest.mark.parametrize("change", ["clear", "replace"])
+def test_the_fields_of_a_group_hold_what_its_own_init_gets(kind: str, change: str) -> None:
+    assert outcomes(f"group_whose_own_init_compares({change!r}, {kind})") == {"[]"}
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("base", ["object", pytest.param("ExceptionGroup", marks=has_exception_groups)])
+@pytest.mark.parametrize("change", ["clear", "grow"])
+def test_an_ordered_dict_changed_by_a_collection_reaches_an_own_init_whole(base: str, change: str) -> None:
+    assert outcomes(f"dict_given_to_an_own_init({change!r}, {base}, changed.OrderedDict)") <= {
+        "[False]",
+        "[True]",
+        "TypeError: Owner() missing required argument 'message'",
+        "TypeError: Owner() got an unexpected keyword argument 'g0'",
+    }
+
+
+@starts_a_subprocess
+@copies_the_stored_entries
+@pytest.mark.parametrize("change", ["values.clear()", "values.update(dict.fromkeys(values, 'new'))"])
+@pytest.mark.parametrize("method", ["__hash__", "__eq__"])
+@pytest.mark.parametrize("names", ["Key('x'), Key('y')", "'x', Key('y'), Key('z')"])
+def test_an_own_init_gets_the_entries_from_before_a_key_changed_them(names: str, method: str, change: str) -> None:
+    assert (
+        printed_by_a_fresh_interpreter(
+            f"""
+            from collections import OrderedDict
+            from salix import Struct, from_mapping, set_field
+
+            def change():
+                global armed
+
+                if armed:
+                    armed = False
+                    {change}
+
+            class Key(str):
+                def __hash__(self):
+                    if {method!r} == "__hash__":
+                        change()
+
+                    return 1
+
+                def __eq__(self, other):
+                    if {method!r} == "__eq__":
+                        change()
+
+                    return str(self) == str(other)
+
+            class Point(Struct):
+                given: list
+
+                def __init__(self, **given):
+                    set_field(self, "given", [*given.items()])
+
+            armed = False
+            values = OrderedDict({{name: "old" for name in [{names}]}})
+            stored = [*values.items()]
+            armed = True
+            print(from_mapping(Point, values).given == stored, armed)
+            """,
+            debugs_memory=True,
+        )
+        == "True False"
+    )
+
+
+@copies_the_stored_entries
+@pytest.mark.parametrize("base", ["Struct", pytest.param("ExceptionGroup", marks=has_exception_groups)])
+def test_an_own_init_gets_what_a_dict_with_its_own_methods_stores(base: str) -> None:
+    class Filtered(dict[str, object]):
         def __iter__(self) -> Iterator[str]:
-            return iter(["x"])
+            return iter(["message"])
+
+        def __len__(self) -> int:
+            return 0
+
+        def __getitem__(self, name: str) -> object:
+            return "read"
+
+        def __missing__(self, name: str) -> object:
+            return "missing"
 
         def keys(self) -> Any:
-            return ["x"]
+            return ["message"]
 
-        def __getitem__(self, name: str) -> int:
-            return -1
+        def items(self) -> Any:
+            return [("message", "read")]
 
-    class Point(Struct):
-        x: int
-        y: int
+    received: list[dict[str, object]] = []
 
-        def __init__(self, x: int, y: int) -> None:
-            set_field(self, "x", x)
-            set_field(self, "y", y)
+    def __init__(self: Any, **given: object) -> None:
+        received.append(given)
 
-    assert from_mapping(Point, Filtered(x=1, y=2)) == Point(1, 2)
+    stored = {"message": "stored", "exceptions": [ValueError()]}
+    owner = type(Struct)(
+        "Owner",
+        (Struct,) if base == "Struct" else (vars(builtins)[base], Struct),
+        {"__annotations__": {"message": str, "exceptions": list}, "__init__": __init__},
+    )
+    from_mapping(owner, Filtered(stored))
+
+    assert received == [stored]
 
 
 @starts_a_subprocess
@@ -82,6 +170,20 @@ def test_the_args_of_an_exception_end_before_a_field_that_a_collection_deleted(
         "('a', 'b', 'c')",
         "('a',)",
     }
+
+
+@starts_a_subprocess
+def test_a_collection_finds_no_unfinished_args_of_an_exception() -> None:
+    assert outcomes("exception_whose_unfinished_args_are_visible()") <= {
+        "(('a', 'b', 'c', 'd'), [])",
+        "(('a', 'b'), [])",
+    }
+
+
+@starts_a_subprocess
+@has_exception_groups
+def test_a_group_whose_first_field_a_collection_deleted_has_no_message() -> None:
+    assert outcomes("group_whose_first_field_is_deleted()") <= {"given", ""}
 
 
 @starts_a_subprocess
@@ -133,9 +235,37 @@ def test_an_instance_dict_changed_by_a_collection_is_copied_whole(how: str, chan
 
 
 @starts_a_subprocess
+@pytest.mark.parametrize("how", ["copy", "deepcopy"])
+def test_a_reduction_changed_by_a_collection_is_read_whole(how: str) -> None:
+    assert outcomes(f"list_returned_by_reduce({how!r})") <= {
+        "[1, 2]",
+        "TypeError: _reconstruct() missing 2 required positional arguments: 'func' and 'args'",
+    }
+
+
+@starts_a_subprocess
 @pytest.mark.parametrize("change", ["clear", "grow"])
 def test_a_default_dict_changed_by_a_collection_is_copied_whole(change: str) -> None:
     assert outcomes(f"default_dict_that_changes({change!r})") <= {"(30, 30)", "(0, 0)", "(5030, 5030)"}
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("kind", ["list", "changed.ListThatLooksEmpty"])
+@pytest.mark.parametrize("change", ["clear", "grow"])
+def test_a_default_list_changed_by_a_collection_is_copied_whole(kind: str, change: str) -> None:
+    assert outcomes(f"default_list_that_changes({change!r}, {kind})") <= {"30", "0", "5030"}
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("change", ["clear", "grow"])
+def test_a_default_dict_that_looks_empty_is_copied_whole(change: str) -> None:
+    assert outcomes(f"default_dict_that_looks_empty({change!r})") <= {"[(30, 30)]", "[(0, 0)]", "[(5030, 5030)]"}
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("frozen", [True, False])
+def test_a_default_struct_whose_fields_a_collection_deletes_is_copied_from_live_values(frozen: bool) -> None:
+    assert outcomes(f"default_struct_whose_fields_are_deleted(frozen={frozen})") == {"[]"}
 
 
 @starts_a_subprocess

@@ -6,6 +6,11 @@ from dataclasses import InitVar
 from weakref import ref
 
 import pytest
+from platforms import (
+    WITHOUT_CORE_DUMPS,
+    printed_by_a_fresh_interpreter,
+    starts_a_subprocess,
+)
 
 import salix
 from salix import Struct
@@ -394,3 +399,41 @@ def test_a_new_that_returns_a_subclass_gets_its_defaults() -> None:
 
     assert type(built) is Derived
     assert built.code == 3
+
+
+@starts_a_subprocess
+@pytest.mark.parametrize("kind", ["bytearray", "list", "dict", "set"])
+def test_the_class_of_an_empty_default_outlives_its_copy(kind: str) -> None:
+    assert printed_by_a_fresh_interpreter(f"""{WITHOUT_CORE_DUMPS}
+import gc
+import weakref
+from salix import Struct
+
+instances = []
+lived_on = []
+
+class Later({kind}, Struct, frozen=False):
+    pass
+
+class Now({kind}, Struct, frozen=False):
+    __hash__ = None
+
+    def __init__(self, *values):
+        instances.append(self)
+
+        if abandoned() is not None:
+            for instance in instances:
+                instance.__class__ = Later
+
+            gc.collect()
+            lived_on.append(abandoned() is not None)
+
+abandoned = lambda: None
+default = Now()
+abandoned = weakref.ref(Now)
+del Now
+
+type(Struct)("Outer", (Struct,), {{"__annotations__": {{"field": {kind}}}, "field": default}})
+gc.collect()
+print(lived_on, abandoned() is None)
+""", debugs_memory=True) == "[True] True"
